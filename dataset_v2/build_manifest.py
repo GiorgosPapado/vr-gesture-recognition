@@ -4,12 +4,20 @@ Rules (author's decisions): check value false -> excluded (flagged_false); not i
 (unchecked) until verified; check-file entries with no file on disk are listed (not_found_on_disk); files
 directly in the root are part of the dataset (session_id "(root)"); folders listed in --exclude-dirs -> excluded_folder.
 Check-file keys are bare file names; they are matched against the file's base name.
+Label consistency: the ``class_ID`` stored in the files is NOT the global id of ``classes.py`` (it is a fixed per-name
+legacy id, e.g. LeftClick=9, RightClick=11, and not unique across hands). Otherwise-included files are therefore
+excluded when the file's ``class_name`` differs from the file-name class (class_name_mismatch) or when the file's
+``class_ID`` differs from the majority ``class_ID`` of all files with that class name (class_id_mismatch); files that
+are not valid JSON or lack class_name / class_ID are excluded (unreadable_or_unlabelled). The file's
+own id is kept in the column ``file_class_id`` so the loader can re-check it.
+Every finally included file gets a sha256 of its bytes; exact duplicates are reported.
 
     python -m dataset_v2.build_manifest --recordings-root <.../Gestures> --check-file <check.json>
 Environment fallbacks: VRG_V2_RECORDINGS_ROOT, VRG_V2_CHECK_FILE.
 """
 import argparse
 import csv
+import hashlib
 import json
 import os
 from collections import Counter, defaultdict
@@ -18,9 +26,10 @@ from pathlib import Path
 from .classes import CLASS_ID, CLASSES, hand_of, normalise
 
 FIELDS = ["relative_path", "session_id", "class_name_canonical", "class_id", "hand", "raw_class_token",
-          "checked", "check_value", "included", "exclusion_reason", "class_in_vocabulary"]
+          "checked", "check_value", "included", "exclusion_reason", "class_in_vocabulary", "sha256", "file_class_id"]
 ROOT_SESSION = "(root)"
-REASONS = ["flagged_false", "unchecked", "not_found_on_disk", "excluded_folder"]
+REASONS = ["flagged_false", "unchecked", "not_found_on_disk", "excluded_folder", "class_name_mismatch",
+           "class_id_mismatch", "unreadable_or_unlabelled"]
 DEFAULT_EXCLUDE_DIRS = []  # none by default; pass --exclude-dirs <name> ... to skip folders
 
 
@@ -53,7 +62,45 @@ def _row(rel, session, tok, checked, val, reason):
     return {"relative_path": rel, "session_id": session, "class_name_canonical": name,
             "class_id": CLASS_ID.get(canon, -1), "hand": hand_of(name), "class_in_vocabulary": canon is not None,
             "raw_class_token": tok, "checked": checked, "check_value": "" if val is None else bool(val),
-            "included": reason == "", "exclusion_reason": reason}
+            "included": reason == "", "exclusion_reason": reason, "sha256": "", "file_class_id": ""}
+
+
+def _hash_and_file_labels(path):
+    """-> (sha256 hex of the file bytes, the file's ``class_name`` or None, its ``class_ID`` or None)."""
+    data = Path(path).read_bytes()
+    try:
+        d = json.loads(data)
+        name, cid = d.get("class_name"), d.get("class_ID")
+    except (ValueError, AttributeError):
+        name, cid = None, None
+    return hashlib.sha256(data).hexdigest(), name, cid
+
+
+def _exclude(row, reason):
+    row["included"], row["exclusion_reason"], row["sha256"] = False, reason, ""
+
+
+def _verify_included(row, root):
+    """Hash an otherwise-included row and record the file's class_ID; exclude it if its class_name disagrees."""
+    digest, name, cid = _hash_and_file_labels(Path(root) / row["relative_path"])
+    row["sha256"] = digest
+    row["file_class_id"] = "" if cid is None else cid
+    if name is None or cid is None:
+        _exclude(row, "unreadable_or_unlabelled")  # not valid JSON, or class_name / class_ID missing
+    elif name != row["class_name_canonical"]:
+        _exclude(row, "class_name_mismatch")
+
+
+def _exclude_minority_class_ids(rows):
+    """Per class name keep the majority file class_ID (ties: smallest id); exclude the other included rows."""
+    ids = defaultdict(Counter)
+    for r in rows:
+        if r["included"] and r["file_class_id"] != "":
+            ids[r["class_name_canonical"]][r["file_class_id"]] += 1
+    major = {n: sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[0][0] for n, c in ids.items()}
+    for r in rows:
+        if r["included"] and r["file_class_id"] != "" and r["file_class_id"] != major[r["class_name_canonical"]]:
+            _exclude(r, "class_id_mismatch")
 
 
 def build(root, check, exclude_dirs=DEFAULT_EXCLUDE_DIRS):
@@ -72,6 +119,9 @@ def build(root, check, exclude_dirs=DEFAULT_EXCLUDE_DIRS):
         else:
             reason = ""
         rows.append(_row(rel, session, raw_token(fname), checked, val, reason))
+        if reason == "":
+            _verify_included(rows[-1], root)
+    _exclude_minority_class_ids(rows)
     for name, paths in by_name.items():
         if len(paths) > 1:
             anomalies.append({"type": "duplicate_basename", "name": name, "paths": paths})
@@ -95,8 +145,8 @@ def summarise(rows, anomalies, tokens, n_check):
     for r in on_disk:
         sess[r["session_id"]][r["exclusion_reason"] or "included"] += 1
     oov = [r["relative_path"] for r in inc if not r["class_in_vocabulary"]]
-    per_class_hand = {c: {"included": 0, "flagged_false": 0, "unchecked": 0, "not_found_on_disk": 0,
-                          "excluded_folder": 0} for c in CLASSES}
+    per_class_hand = {c: {"included": 0, **dict.fromkeys(REASONS, 0)} for c in CLASSES}
+    dups = duplicate_groups(rows)
     for r in rows:
         if r["class_in_vocabulary"]:
             per_class_hand[r["class_name_canonical"]][r["exclusion_reason"] or "included"] += 1
@@ -114,8 +164,24 @@ def summarise(rows, anomalies, tokens, n_check):
         "check_value_counts_on_disk": dict(Counter(str(r["check_value"]) for r in on_disk if r["checked"])),
         "n_sessions": len([k for k, v in sess.items() if k != ROOT_SESSION and sum(v.values()) > v["excluded_folder"]]),
         "sessions": {k: {**v, "total": sum(v.values())} for k, v in sorted(sess.items())},
+        "n_included_hashed": sum(1 for r in inc if r["sha256"]),
+        "exact_duplicates": {
+            "n_groups": len(dups), "n_redundant_files": sum(len(g) - 1 for g in dups),
+            "n_groups_spanning_sessions": sum(1 for g in dups if len({p["session_id"] for p in g}) > 1),
+            "n_groups_with_different_class": sum(1 for g in dups if len({p["class_name_canonical"] for p in g}) > 1),
+            "groups": [[p["relative_path"] for p in g] for g in dups],
+        },
         "anomalies": anomalies,
     }
+
+
+def duplicate_groups(rows):
+    """Groups (lists of rows, size > 1) of included rows with an identical sha256; sorted by first path."""
+    by_hash = defaultdict(list)
+    for r in rows:
+        if r["included"] and r.get("sha256"):
+            by_hash[r["sha256"]].append(r)
+    return sorted((g for g in by_hash.values() if len(g) > 1), key=lambda g: g[0]["relative_path"])
 
 
 def to_markdown(s):
@@ -129,11 +195,17 @@ def to_markdown(s):
          "## Exclusion reasons", "", "| reason | count |", "|---|---|"]
     L += [f"| {k} | {v} |" for k, v in s["exclusion_reasons"].items()]
     L += ["", "## Per class and hand", "",
-          "| class | hand | included | flagged_false | unchecked | not_found_on_disk | excluded_folder |",
-          "|---|---|---|---|---|---|---|"]
+          "| class | hand | included | " + " | ".join(REASONS) + " |", "|---|---|---|" + "---|" * len(REASONS)]
     for c, d in s["per_class_all_outcomes"].items():
-        L.append(f"| {c} | {hand_of(c)} | {d['included']} | {d['flagged_false']} | {d['unchecked']} | "
-                 f"{d['not_found_on_disk']} | {d['excluded_folder']} |")
+        L.append(f"| {c} | {hand_of(c)} | {d['included']} | " + " | ".join(str(d[k]) for k in REASONS) + " |")
+    d = s["exact_duplicates"]
+    L += ["", "## Exact duplicates (sha256 of included files)", "",
+          f"- hashed: {s['n_included_hashed']} of {s['n_included']} included; duplicate groups: {d['n_groups']}; "
+          f"redundant files: {d['n_redundant_files']}; groups spanning sessions: {d['n_groups_spanning_sessions']}; "
+          f"groups with different class: {d['n_groups_with_different_class']}"]
+    L += [f"- `{json.dumps(g, ensure_ascii=False)}`" for g in d["groups"][:50]]
+    if d["n_groups"] > 50:
+        L.append(f"- ... {d['n_groups'] - 50} more groups in `manifest_summary.json`")
     L += ["", "## Per session (files on disk)", "",
           "| session | included | flagged_false | unchecked | excluded_folder | total |", "|---|---|---|---|---|---|"]
     for k, v in s["sessions"].items():

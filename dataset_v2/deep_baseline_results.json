@@ -1036,7 +1036,7 @@
     }
   },
   "provenance": {
-    "command": "python -m dataset_v2.deep_baseline --npz <tmp>/vrg/vrgestures_v2.npz --seeds 0 1 2 --epochs 60 --out <tmp>/vrg/deep_3seed_60ep.json",
+    "command": "python -m dataset_v2.deep_baseline --npz <abs>/vrgestures_v2.npz --seeds 0 1 2 --epochs 60 --out <abs>/deep_3seed_60ep.json",
     "seeds": [
       0,
       1,

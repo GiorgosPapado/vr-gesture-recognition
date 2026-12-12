@@ -7,7 +7,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from dataset_v2.classes import CLASSES
+from dataset_v2.classes import CLASS_ID, CLASSES
+
+
+def file_class_id(cls):
+    """Stand-in for the files' own class_ID: stable per name, deliberately different from the global CLASS_ID."""
+    return (CLASS_ID.get(cls, 30) * 7 + 3) % 12
 
 
 def write_recording(path, cls, T, rng):
@@ -27,7 +32,7 @@ def write_recording(path, cls, T, rng):
           "left_hand_global": pose(T) if left else {"pos": [], "rotation": []},
           "timestamps": (np.arange(T) * 0.03).tolist()}
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"frameData": fd, "class_name": cls, "class_ID": 0}), encoding="utf-8")
+    path.write_text(json.dumps({"frameData": fd, "class_name": cls, "class_ID": file_class_id(cls)}), encoding="utf-8")
 
 
 @pytest.fixture(scope="session")

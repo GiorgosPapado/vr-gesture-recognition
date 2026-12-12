@@ -3,6 +3,7 @@ import json
 from collections import Counter
 
 import numpy as np
+
 from dataset_v2 import baselines, build_manifest, loader, splits
 from dataset_v2.classes import CLASSES, normalise
 
@@ -88,24 +89,31 @@ def test_splits_disjoint_and_seeded(tree, tmp_path):
     a1, rep = splits.make_splits(rows, seed=3)
     a2, _ = splits.make_splits(rows, seed=3)
     assert a1 == a2
-    assert set(a1.values()) == {"train", "val", "test"} and len(a1) == 9
+    assert set(a1.values()) == {"train", "val", "test"} and len(a1) == 8  # 8 dates; (root) dropped
     splits.write_splits(rows, a1, tmp_path / "s.csv")
 
     with open(tmp_path / "s.csv", encoding="utf-8") as fh:
         got = list(csv.DictReader(fh))
-    by_sess = {}
+    by_date = {}
     for r in got:
-        by_sess.setdefault(r["session_id"], set()).add(r["split"])
-    assert all(len(v) == 1 for v in by_sess.values())
+        by_date.setdefault(r["date"], set()).add(r["split"])
+    assert all(len(v) == 1 for v in by_date.values())
     assert sum(rep["n_recordings"].values()) == len(got)
+
+
+def _split_by_session(rows, assign):
+    """session -> split (each fixture session lies on one date)."""
+    return {r["session_id"]: assign[splits.parse_date(r["relative_path"])] for r in splits.usable_rows(rows)}
 
 
 def test_baselines_run(tree):
     rows, _, _ = _manifest(tree)
+    rows = splits.usable_rows(rows)
     X, y, sess, sessions, _, _, _ = loader.build_arrays(rows, tree[0], length=8, workers=1)
     assign, _ = splits.make_splits(rows, seed=0)
-    split = np.asarray([assign[sessions[s]] for s in sess])
-    res = baselines.run_baselines(X, y, split, feat_len=4)
+    by_sess = _split_by_session(rows, assign)
+    split = np.asarray([by_sess[sessions[s]] for s in sess])
+    res = baselines.run_baselines(X, y, split, feat_len=4, score_test=True)
     for m in ("logreg", "lda"):
         assert 0.0 <= res["models"][m]["test"]["macro_f1"] <= 1.0
     assert res["majority_class_chance"]["test_accuracy"] <= 1.0
@@ -113,11 +121,13 @@ def test_baselines_run(tree):
 
 def test_baselines_extras(tree):
     rows, _, _ = _manifest(tree)
+    rows = splits.usable_rows(rows)
     X, y, sess, sessions, _, _, _ = loader.build_arrays(rows, tree[0], length=8, workers=1)
     assign, _ = splits.make_splits(rows, seed=0)
-    split = np.asarray([assign[sessions[s]] for s in sess])
+    by_sess = _split_by_session(rows, assign)
+    split = np.asarray([by_sess[sessions[s]] for s in sess])
     groups = np.asarray([sessions[s] for s in sess])
-    res = baselines.run_baselines(X, y, split, feat_len=4, groups=groups, n_boot=20)
+    res = baselines.run_baselines(X, y, split, feat_len=4, groups=groups, n_boot=20, score_test=True)
     assert res["bootstrap"]["n_sessions"] == len(set(groups[split == "test"]))
     lo, hi = res["bootstrap"]["models"]["lda"]["accuracy_ci95"]
     assert 0.0 <= lo <= hi <= 1.0

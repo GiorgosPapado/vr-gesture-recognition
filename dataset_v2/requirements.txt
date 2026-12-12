@@ -1,0 +1,7 @@
+# Exact versions of the training/eval environment for dataset_v2 (Python 3.12), from `pip freeze` of the env that
+# produced the baselines. torch is the CPU build: pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+numpy==2.5.5
+scipy==1.18.1
+scikit-learn==1.10.0
+torch==2.15.0
+# test (optional): pytest==9.2.0   lint (optional): ruff (config: dataset_v2/ruff.toml)
