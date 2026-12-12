@@ -50,8 +50,9 @@ not agree with their file names. Author statement (not independently verified): 
 removed them from the source folders. They are no longer on disk; the check file still lists them, so they appear
 as `not_found_on_disk`. All numbers in this card were regenerated after their removal.
 
-Included in the vocabulary per hand: right 3,678, left 3,059, both 443; 57 groups contribute (56 session folders +
-`(root)`; the two fully unchecked sessions do not). Per class and per session: see `manifest_summary.md`.
+[Stale counts: made with the old check file in which the 24 root files were `true`; with the Zenodo check file they are
+`false`, so 7,158 files are included, and `(root)` is dropped from the splits.] Included in the vocabulary per hand:
+right 3,678, left 3,059, both 443; 57 groups contribute (56 session folders + `(root)`; the two fully unchecked sessions do not). Per class and per session: see `manifest_summary.md`.
 
 Class-name anomalies: the check file and the root contain 50 distinct leading name tokens instead of 24. The 24
 canonical tokens occur in the session files without any variant. The other 26 tokens are the loose root file names in the check file
@@ -82,19 +83,28 @@ The frame rate is far from constant across recordings (p5 36 Hz); resampling to 
 
 Participant ids are not in the files, and no session-to-participant mapping is available: the author states that if
 it is not in the source folders it no longer exists, and a read-only search of the source folders found none.
-Splits are grouped by session folder, so participant independence between splits cannot be guaranteed (the same
-person may appear in several sessions, so results may be optimistic for unseen people). The loose root files form
-one pseudo-session `(root)`. Default: 70/15/15 of sessions, seeded, with a
-deterministic seed scan so that every class appears in every split. See `splits.csv`, `splits_report.json`,
-`BASELINES.md`.
+**Current split (date-grouped, regenerated; supersedes the session-grouped text below).** `splits.py` now groups by
+recording DATE (`<Month> <DD>`, parsed from the recording file name; the session-folder numbers are hour/minute, not a
+day), 70/15/15 of dates, seeded, with a deterministic seed scan (seed, grouping key `date` and the note that participant
+independence is NOT claimed are in `splits_report.json`). The `(root)` loose files are dropped from the splits. The
+old test split was already scored and is spent: the new assignment is a fresh cut and shares nothing with it. Exact
+duplicates (sha256, `manifest.csv` column `sha256`) are reported in `manifest_summary.*`; the split fails if one spans
+train and test. The `class_ID` inside the files is NOT the global id of `classes.py` (it is a fixed per-name legacy
+id, e.g. LeftClick=9, and not unique across hands). Files whose own `class_name` differs from the file-name class, or
+whose `class_ID` differs from the majority id for that name, are excluded (`class_name_mismatch` /
+`class_id_mismatch`) in the manifest and in the loader (column `file_class_id`). Numbers in `BASELINES.md` below predate this split and
+must be re-run.
 
-Baseline caveats (all numbers in `BASELINES.md` / `baselines_results.json`, regenerated on this manifest and
-`splits.csv`): the whole `(root)` pseudo-session lies in the test split (its 22 in-vocabulary files are all in the npz;
-`LeftOK.json` / `RightOK.json` are outside the vocabulary), so test metrics are reported with and without it; test
-accuracy is given with a session-cluster bootstrap CI over the 9 test sessions, which is wide; the absent hand is
-zero-filled, so left/right/both is readable from the input and a hand-presence-only baseline is reported next to the
-11-way within-hand accuracy; the hand-local joint positions are nearly constant in this export (see the ablation in
-`BASELINES.md`).
+Current split facts: train 6 dates / 5,143 recordings, val 2 dates / 1,086, test 2 dates / 929 (seed 19). The test set
+is only 2 dates, so test metrics have high variance. Participant independence is not claimed (results may be optimistic
+for unseen people). Duplicate detection is exact sha256 only (0 exact-duplicate groups found); near-duplicates are not
+detected. Only an exact duplicate spanning train and test blocks the split; train/val or val/test crossings are only
+listed in `splits_report.json`. The label-mismatch count (`class_name_mismatch`, `class_id_mismatch`,
+`unreadable_or_unlabelled`) is 0 on the real data.
+
+**STALE (pre-date-split), do not rely on it:** the previous session-grouped split put the whole `(root)` pseudo-session
+in test, and `BASELINES.md` / `baselines_results.json` / `deep_baseline_results.json` and their session-cluster
+bootstrap over 9 test sessions were computed on it. They must be re-run on the date split before any comparison.
 
 ## Not yet documented
 
@@ -134,7 +144,7 @@ items under "Not yet documented" stay open until the author confirms what applie
 - Paper benchmark (sktime Catch22, IndividualTDE, KNeighborsTimeSeries, Rocket; interpolation to 180 timestamps;
   translation invariance by subtracting frame 0; 70/30 split with 5-fold CV): on the 5-gesture right-hand subset
   accuracy Catch22 0.753, Rocket 0.692, IndividualTDE 0.559, KNN 0.368. That subset is Infinity, Scroll, Back, Grab,
-  Point; it can be selected from the v2 manifest for a rough comparison, but protocols differ (session-grouped
+  Point; it can be selected from the v2 manifest for a rough comparison, but protocols differ (date-grouped
   split here, different features and classifiers), so numbers are not directly comparable. Not implemented as a
   baseline option yet.
 

@@ -134,25 +134,55 @@ def pad_crop(arr, length):
 
 def load_fixed(path, length=64, pad=False, features=DEFAULT_FEATURES, hmd_relative=True):
     """Read one file and return ((length, C) float32, n_frames, class_name_in_file)."""
+    return load_fixed_meta(path, length, pad, features, hmd_relative)[:3]
+
+
+def load_fixed_meta(path, length=64, pad=False, features=DEFAULT_FEATURES, hmd_relative=True):
+    """Like ``load_fixed`` plus the file's own ``class_ID`` as 4th element (None if absent)."""
     rec = read_recording(path)
     s = recording_to_series(rec, features, hmd_relative)
     fixed = pad_crop(s, length) if pad else resample_linear(s, length)
-    return fixed.astype(np.float32), s.shape[0], rec["class_name"]
+    return fixed.astype(np.float32), s.shape[0], rec["class_name"], rec["class_id"]
 
 
 def _work(args):
     path, kw = args
     try:
-        return load_fixed(path, **kw)
+        return load_fixed_meta(path, **kw)
     except Exception as e:  # report, do not kill a long job
         return repr(e)
+
+
+CLASS_ID_MISMATCH = "class_id_mismatch"
+CLASS_NAME_MISMATCH = "class_name_mismatch"
+
+
+def label_mismatch(row, file_name, file_class_id):
+    """Message (starting with a reason prefix) if the file's own labels disagree with the manifest row, else "".
+
+    ``class_ID`` in the files is not the global id of classes.py; it is compared with the manifest column
+    ``file_class_id`` (recorded by build_manifest), and skipped if that column is absent or empty."""
+    if file_name is not None and file_name != row["class_name_canonical"]:
+        return f"{CLASS_NAME_MISMATCH}: class_name in file {file_name!r} != manifest {row['class_name_canonical']!r}"
+    recorded = row.get("file_class_id", "")
+    if file_class_id is None or str(recorded) == "":
+        return ""
+    try:
+        same = int(file_class_id) == int(recorded)
+    except (TypeError, ValueError):  # non-numeric id in the file or the manifest: treat as a disagreement
+        same = False
+    if not same:
+        return f"{CLASS_ID_MISMATCH}: class_ID in file {file_class_id!r} != manifest file_class_id {recorded!r}"
+    return ""
 
 
 def build_arrays(rows, root, length=64, pad=False, features=DEFAULT_FEATURES, hmd_relative=True, workers=4):
     """Stream the recordings of manifest ``rows`` (included ones only) with a process pool.
 
     Returns X (N, T, C) float32, y (N,) int64, session (N,) int64, sessions (list of names, index = session id),
-    paths (list), n_frames (N,) int32, problems (list of (path, message)); problem files are dropped."""
+    paths (list), n_frames (N,) int32, problems (list of (path, message)); unreadable files and files whose own
+    class_name / class_ID disagree with the manifest are dropped (message prefixes ``class_name_mismatch`` /
+    ``class_id_mismatch``, counted by ``count_label_mismatches``)."""
     rows = [r for r in rows if str(r["included"]) == "True" and str(r.get("class_in_vocabulary", True)) == "True"]
     kw = dict(length=length, pad=pad, features=tuple(features), hmd_relative=hmd_relative)
     C = 2 * sum(FEATURE_DIMS[f] for f in features)
@@ -170,10 +200,11 @@ def build_arrays(rows, root, length=64, pad=False, features=DEFAULT_FEATURES, hm
             if isinstance(res, str):
                 problems.append((rows[i]["relative_path"], res))
                 continue
-            arr, n, cname = res
-            if cname is not None and cname != rows[i]["class_name_canonical"]:
-                problems.append((rows[i]["relative_path"], f"class_name in file {cname!r} != manifest "
-                                 f"{rows[i]['class_name_canonical']!r} (kept)"))
+            arr, n, cname, cid = res
+            bad = label_mismatch(rows[i], cname, cid)
+            if bad:
+                problems.append((rows[i]["relative_path"], bad))
+                continue
             X[len(keep)] = arr
             keep.append(i)
             nfr.append(n)
@@ -188,6 +219,10 @@ def build_arrays(rows, root, length=64, pad=False, features=DEFAULT_FEATURES, hm
     y = np.asarray([int(r["class_id"]) for r in sel], dtype=np.int64)
     session = np.asarray([sid[r["session_id"]] for r in sel], dtype=np.int64)
     return X, y, session, sessions, [r["relative_path"] for r in sel], np.asarray(nfr, np.int32), problems
+
+
+def count_label_mismatches(problems):
+    return {k: sum(1 for _, msg in problems if msg.startswith(k)) for k in (CLASS_ID_MISMATCH, CLASS_NAME_MISMATCH)}
 
 
 def save_npz(out, X, y, session, sessions, class_names, features, length, pad, hmd_relative, paths=None):
@@ -230,13 +265,16 @@ def main(argv=None):
     a = p.parse_args(argv)
     if not a.recordings_root:
         p.error("--recordings-root or VRG_V2_RECORDINGS_ROOT required")
-    rows = read_manifest(a.manifest)
+    from .splits import usable_rows  # same row filter as splits.csv: drops the (root) pseudo-session
+
+    rows = usable_rows(read_manifest(a.manifest))
     hr = not a.no_hmd_relative
     X, y, session, sessions, paths, nfr, problems = build_arrays(
         rows, a.recordings_root, a.length, a.pad, a.features, hr, a.workers)
     out = save_npz(a.out, X, y, session, sessions, CLASSES, a.features, a.length, a.pad, hr, paths)
     np.save(out.with_name(out.stem + ".n_frames.npy"), nfr)
-    print(f"wrote {out}: X{X.shape} y{y.shape} sessions={len(sessions)} problems={len(problems)}")
+    print(f"wrote {out}: X{X.shape} y{y.shape} sessions={len(sessions)} problems={len(problems)} "
+          f"excluded={count_label_mismatches(problems)}")
     for pth, msg in problems[:20]:
         print("  problem:", pth, msg)
 

@@ -42,13 +42,14 @@ def test_groups_disjoint_across_splits():
 def test_run_deep_synthetic(model):
     X, y, split, groups = _data()
     r = run_deep(X, y, split, groups, seeds=(0, 1), models=(model,), epochs=8, n_boot=20,
-                 logreg={"C": 1.0}, feat_len=4)
-    m = r["models"][model]
+                 logreg={"C": 1.0}, feat_len=4, score_test=True)
+    m =r["models"][model]
     assert m["test"]["accuracy"] > 0.6
     assert 1 <= m["selected_epoch"] <= 8
     assert f"{model}_minus_logreg" in r["bootstrap"]["paired"]
     assert [q["seed"] for q in m["per_seed"]] == [0, 1]
     assert {"test_accuracy_mean", "test_accuracy_std"} <= set(m["mean_std"])
     assert isinstance(m["hit_epoch_cap"], bool) and "ci_scope" in r
-    r2 = run_deep(X, y, split, groups, seeds=(0, 1), models=(model,), epochs=8, n_boot=20, logreg={"C": 1.0}, feat_len=4)
+    r2 = run_deep(X, y, split, groups, seeds=(0, 1), models=(model,), epochs=8, n_boot=20, logreg={"C": 1.0}, feat_len=4,
+                 score_test=True)
     assert r2["models"][model]["test"] == m["test"]  # seeded

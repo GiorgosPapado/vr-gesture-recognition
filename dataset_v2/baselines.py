@@ -2,17 +2,20 @@
 
 Features: the stored (T, C) series is subsampled to ``--feat-len`` steps (linear index grid), flattened and
 standardised (statistics from train only). Models: multinomial logistic regression and shrinkage LDA. For each
-model the hyper-parameter is chosen on val by macro-F1 only, then the chosen model is scored on test ONCE.
+model the hyper-parameter is chosen on val by macro-F1 only, then (only with ``--score-test``) the chosen model
+is scored on test ONCE; without it the result has ``test_scored: false`` and no test metrics (select models with ``grouped_cv``).
 Reported: accuracy, macro-F1, per-class recall, majority-class chance, test metrics with and without the loose
-``(root)`` pseudo-session, a session-cluster bootstrap CI on test, within-hand accuracy, a hand-presence-only
-baseline and a local-joint-position-only ablation.
+``(root)`` pseudo-session, a date-cluster bootstrap CI on test, within-hand accuracy AND macro-F1 (ORACLE: prediction
+restricted to the classes of the true hand group, an upper bound that uses the label: left 11-way, right 11-way, both 2-way; see
+``within_hand_metrics``), a hand-presence-only baseline and a local-joint-position-only ablation.
 
-    python -m dataset_v2.baselines --npz <dir>/vrgestures_v2.npz --splits dataset_v2/splits.csv
+    python -m dataset_v2.baselines --npz <dir>/vrgestures_v2.npz --out <dir>/baselines.json [--score-test]
 """
 import argparse
 import csv
 import hashlib
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -24,10 +27,10 @@ from sklearn.metrics import accuracy_score, f1_score, recall_score
 from sklearn.preprocessing import StandardScaler
 
 GRIDS = {
-    "logreg": [("C", c) for c in (0.001, 0.01, 0.1, 1.0, 10.0)],
+    "logreg": [("C", c) for c in (0.001, 0.01, 0.1, 1.0, 10.0, 100.0)],
     "lda": [("shrinkage", v) for v in (0.001, 0.01, 0.1, 0.5, 0.9)],
 }
-MAX_ITER = 1000
+MAX_ITER = 5000
 ROOT_SESSION = "(root)"
 N_BOOT = 1000
 
@@ -77,9 +80,15 @@ def local_pos_channels(n_channels):
 
 
 def cluster_bootstrap(y, preds, groups, labels, n_boot=N_BOOT, seed=0, diff_pairs=()):
-    """Resample test sessions with replacement (same resamples for every model -> paired differences).
+    """Resample test groups (dates; sessions in old results) with replacement (same resamples per model -> paired).
+
+    ``preds[m]`` is one prediction vector, or a list / (S, N) array with one vector per seed. Per resample the
+    metric of every seed is computed and AVERAGED over seeds; the CI is that seed-mean metric's percentile
+    interval (``aggregation``: "mean over seeds within each resample"; ``n_seeds`` per model in the output).
+    It covers test-set (date) sampling variance, not training-seed variance.
 
     ``diff_pairs``: optional (a, b) model-name pairs; adds ``paired["a_minus_b"]`` CIs of the metric differences."""
+    preds = {m: np.atleast_2d(np.asarray(p)) for m, p in preds.items()}
     sess = np.unique(groups)
     idx = {s: np.flatnonzero(groups == s) for s in sess}
     rng = np.random.RandomState(seed)
@@ -88,13 +97,17 @@ def cluster_bootstrap(y, preds, groups, labels, n_boot=N_BOOT, seed=0, diff_pair
     for _ in range(n_boot):
         pick = np.concatenate([idx[s] for s in rng.choice(sess, size=len(sess), replace=True)])
         for m, p in preds.items():
-            acc[m].append(accuracy_score(y[pick], p[pick]))
-            f1[m].append(f1_score(y[pick], p[pick], labels=labels, average="macro", zero_division=0))
+            acc[m].append(np.mean([accuracy_score(y[pick], q[pick]) for q in p]))
+            f1[m].append(np.mean([f1_score(y[pick], q[pick], labels=labels, average="macro", zero_division=0)
+                                  for q in p]))
 
     def ci(v):
         return [float(np.percentile(v, 2.5)), float(np.percentile(v, 97.5))]
 
-    out = {"n_boot": n_boot, "n_sessions": int(len(sess)), "seed": seed,
+    # "n_sessions" is the legacy key name; the clusters are the groups passed in (recording dates for splits.csv)
+    out = {"n_boot": n_boot, "n_sessions": int(len(sess)), "n_groups": int(len(sess)), "seed": seed,
+           "aggregation": "mean over seeds within each bootstrap resample (resampling over test groups only)",
+           "n_seeds": {m: int(len(preds[m])) for m in preds},
            "models": {m: {"accuracy_ci95": ci(acc[m]), "macro_f1_ci95": ci(f1[m])} for m in preds}}
     if diff_pairs:
         out["paired"] = {}
@@ -114,18 +127,46 @@ def cluster_bootstrap(y, preds, groups, labels, n_boot=N_BOOT, seed=0, diff_pair
     return out
 
 
-def within_hand_accuracy(model, Fte, y):
-    """Accuracy when the prediction is restricted to the classes of the true hand group (11-way for left/right
-    recordings, 2-way for Teleportation/Zoom). Removes the left-vs-right decision."""
-    proba = model.predict_proba(Fte)
-    cls = np.asarray(model.classes_)
+WITHIN_HAND_DEFINITION = ("oracle (uses the true hand group): prediction restricted to the classes of the true hand "
+                          "group; macro-F1 over all labels; predicted_group = group from the model's own argmax")
+
+
+def within_hand_predict(scores, cls, y, oracle=True):
+    """Prediction restricted to the classes of ONE hand group (``hand_group``: 11-way for left/right, 2-way for
+    Teleportation/Zoom). ``scores`` (N, K) are probabilities or logits, column k = class ``cls[k]``.
+    ``oracle=True``: the group is the TRUE one (uses the label; removes the left-vs-right decision, which hand
+    presence alone already determines). ``oracle=False``: the group is that of the model's own 24-way argmax."""
+    cls = np.asarray(cls)
     grp_of_class = hand_group(cls)
-    g = hand_group(y)
+    g = hand_group(y) if oracle else hand_group(cls[np.argmax(scores, axis=1)])
     pred = np.empty(len(y), dtype=int)
     for i in range(len(y)):
         cols = np.flatnonzero(grp_of_class == g[i])
-        pred[i] = cls[cols[np.argmax(proba[i, cols])]]
-    out = {"overall": float((pred == y).mean())}
+        pred[i] = cls[cols[np.argmax(scores[i, cols])]]
+    return pred
+
+
+def within_hand_metrics(scores, cls, y, labels):
+    """Within-hand accuracy and macro-F1, ORACLE variant (``definition``): predictions are restricted to the TRUE
+    hand group, so it uses the label and is an upper bound, not a deployable accuracy. Hand presence is observable
+    at serving time, so ``predicted_group`` gives the deployable variant (group taken from the model's own 24-way
+    argmax, restricted likewise). Accuracy is over all rows, macro-F1 averages over all ``labels`` like the 24-way
+    ``metrics``. Always report next to the 24-way numbers."""
+    def one(pred):
+        return {"accuracy": float((pred == y).mean()),
+                "macro_f1": float(f1_score(y, pred, labels=labels, average="macro", zero_division=0))}
+    return {**one(within_hand_predict(scores, cls, y)), "definition": WITHIN_HAND_DEFINITION,
+            "predicted_group": one(within_hand_predict(scores, cls, y, oracle=False))}
+
+
+def within_hand_accuracy(model, Fte, y, labels=None):
+    """Within-hand metrics of a fitted sklearn model (see ``within_hand_metrics``); ``overall`` is the accuracy."""
+    proba = model.predict_proba(Fte)
+    cls = np.asarray(model.classes_)
+    labels = sorted(int(v) for v in cls) if labels is None else labels
+    g = hand_group(y)
+    pred = within_hand_predict(proba, cls, y)
+    out = {"overall": float((pred == y).mean()), **within_hand_metrics(proba, cls, y, labels)}
     for name, k in (("left", 0), ("right", 1), ("both", 2)):
         out[name] = {"n": int((g == k).sum()), "accuracy": float((pred[g == k] == y[g == k]).mean())}
     full = cls[np.argmax(proba, axis=1)]
@@ -133,7 +174,24 @@ def within_hand_accuracy(model, Fte, y):
     return out
 
 
-def _run_models(F, y, tr, va, te, groups, labels, seed, models):
+_ABS_ARG = re.compile(r"^(?:[A-Za-z]:[\\/]|/|\\\\)")
+
+
+def redact_command(args, prog):
+    """Command line for provenance without host details: absolute-path arguments (also ``--flag=/abs/path``)
+    become ``<abs>/<basename>``."""
+    def base(v):
+        return "<abs>/" + re.split(r"[\\/]", v)[-1]
+
+    def one(a):
+        flag, eq, val = a.partition("=") if a.startswith("--") else (a, "", "")
+        if eq and _ABS_ARG.match(val):
+            return flag + "=" + base(val)
+        return base(a) if _ABS_ARG.match(a) else a
+    return " ".join([prog] + [one(str(a)) for a in args])
+
+
+def _run_models(F, y, tr, va, te, groups, labels, seed, models, score_test=False):
     sc = StandardScaler().fit(F[tr])
     Ftr, Fva, Fte = sc.transform(F[tr]), sc.transform(F[va]), sc.transform(F[te])
     out, test_pred = {}, {}
@@ -149,16 +207,20 @@ def _run_models(F, y, tr, va, te, groups, labels, seed, models):
             if best is None or f1 > best[0]:
                 best = (f1, param, m)
         _, param, m = best
-        pred = m.predict(Fte)  # test touched once per model; all test-side numbers below reuse this model
-        test_pred[name] = pred
         grid_vals = [p[1] for p in GRIDS[name]]
         entry = {"selected": {param[0]: param[1]}, "val_search": tried,
                  "selected_on_grid_edge": bool(param[1] in (min(grid_vals), max(grid_vals))),
                  "max_iter": MAX_ITER if name == "logreg" else None,
                  "n_iter_reached": int(np.max(m.n_iter_)) if name == "logreg" else None,
-                 "val": metrics(y[va], m.predict(Fva), labels), "test": metrics(y[te], pred, labels),
-                 "within_hand": within_hand_accuracy(m, Fte, y[te])}
-        if nonroot is not None and (~nonroot).any() and nonroot.any():
+                 "val": metrics(y[va], m.predict(Fva), labels)}
+        if score_test:
+            pred = m.predict(Fte)  # test touched once per model; all test-side numbers below reuse this model
+            test_pred[name] = pred
+            entry["test"] = metrics(y[te], pred, labels)
+            entry["within_hand"] = within_hand_accuracy(m, Fte, y[te], labels)
+        else:  # val-side within-hand only; test is not predicted
+            entry["within_hand_val"] = within_hand_accuracy(m, Fva, y[va], labels)
+        if score_test and nonroot is not None and (~nonroot).any() and nonroot.any():
             entry["test_excl_root"] = metrics(y[te][nonroot], pred[nonroot], labels)
             entry["test_root_only"] = {"accuracy": float(accuracy_score(y[te][~nonroot], pred[~nonroot])),
                                        "n": int((~nonroot).sum())}
@@ -167,8 +229,9 @@ def _run_models(F, y, tr, va, te, groups, labels, seed, models):
 
 
 def run_baselines(X, y, split, feat_len=16, seed=0, models=("logreg", "lda"), groups=None, n_boot=N_BOOT,
-                  ablation=True):
-    """``groups`` = per-recording session id (enables the (root) split, the cluster bootstrap)."""
+                  ablation=True, score_test=False):
+    """``groups`` = per-recording group id (dates; enables the cluster bootstrap). Test metrics are computed only
+    with ``score_test=True`` (``test_scored`` in the result); otherwise only train/val are used."""
     tr, va, te = (split == "train"), (split == "val"), (split == "test")
     if not (tr.any() and va.any() and te.any()):
         raise ValueError("train/val/test must all be non-empty")
@@ -181,21 +244,27 @@ def run_baselines(X, y, split, feat_len=16, seed=0, models=("logreg", "lda"), gr
            "grids": {k: [p[1] for p in v] for k, v in GRIDS.items()},
            "majority_class_chance": {"class_id": int(maj),
                                      "val_accuracy": float((y[va] == maj).mean()),
-                                     "test_accuracy": float((y[te] == maj).mean()),
                                      "uniform_chance": 1.0 / len(labels)}}
-    out["models"], test_pred = _run_models(F, y, tr, va, te, groups, labels, seed, models)
+    out["test_scored"] = bool(score_test)
+    if score_test:
+        print("SCORE-TEST: scoring the test split", file=sys.stderr, flush=True)
+        out["majority_class_chance"]["test_accuracy"] = float((y[te] == maj).mean())
+    out["models"], test_pred = _run_models(F, y, tr, va, te, groups, labels, seed, models, score_test)
     # hand-presence-only baseline: cell = (left present, right present); predict the train-majority class of the cell
     lp, rp = hand_presence(X)
     key = lp.astype(int) * 2 + rp.astype(int)
-    pred = np.empty(int(te.sum()), dtype=int)
-    for i, k in enumerate(key[te]):
-        pool = y[tr][key[tr] == k]
-        pred[i] = np.bincount(pool).argmax() if len(pool) else maj
     out["hand_presence_baseline"] = {
         "description": "features = (left hand present, right hand present); predict the train-majority class of that cell",
-        "presence_agrees_with_class_hand": float((hand_group(y) == np.where(lp & rp, 2, np.where(lp, 0, 1))).mean()),
-        "test": metrics(y[te], pred, labels)}
-    if groups is not None:
+        "presence_agrees_with_class_hand": float((hand_group(y) == np.where(lp & rp, 2, np.where(lp, 0, 1))).mean())}
+    for tag, sel in (("val", va), ("test", te)):
+        if tag == "test" and not score_test:
+            continue
+        pred = np.empty(int(sel.sum()), dtype=int)
+        for i, k in enumerate(key[sel]):
+            pool = y[tr][key[tr] == k]
+            pred[i] = np.bincount(pool).argmax() if len(pool) else maj
+        out["hand_presence_baseline"][tag] = metrics(y[sel], pred, labels)
+    if groups is not None and score_test:
         sess = groups[te]
         out["bootstrap"] = cluster_bootstrap(y[te], test_pred, sess, labels, n_boot, seed)
         if (sess == ROOT_SESSION).any():
@@ -208,7 +277,7 @@ def run_baselines(X, y, split, feat_len=16, seed=0, models=("logreg", "lda"), gr
         out["local_pos_stats"] = {"n_channels": int(ch.sum()), "n_channels_max_abs_above_1e-6": int((mx > 1e-6).sum()),
                                   "median_channel_max_abs": float(np.median(mx)), "max_abs": float(mx.max())}
         Fl = flatten_features(X[:, :, ch], feat_len)
-        abl, _ = _run_models(Fl, y, tr, va, te, groups, labels, seed, models)
+        abl, _ = _run_models(Fl, y, tr, va, te, groups, labels, seed, models, score_test)
         out["ablation_local_pos_only"] = {"n_features": int(Fl.shape[1]), "models": abl}
     return out
 
@@ -231,6 +300,16 @@ def load_session_vector(npz_paths_file, splits_csv):
     return np.asarray([sp[p] for p in paths])
 
 
+def load_date_vector(npz_paths_file, splits_csv):
+    """Recording date of every npz row (``date`` column of splits.csv); the cluster-bootstrap groups."""
+    sp = {}
+    with open(splits_csv, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            sp[r["relative_path"]] = r["date"]
+    paths = Path(npz_paths_file).read_text(encoding="utf-8").splitlines()
+    return np.asarray([sp[p] for p in paths])
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--npz", required=True)
@@ -238,12 +317,15 @@ def main(argv=None):
     p.add_argument("--feat-len", type=int, default=16)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", default=None, help="results json (default: next to the npz)")
+    p.add_argument("--score-test", action="store_true",
+                   help="also score the test split (off by default: select via dataset_v2.grouped_cv, score test "
+                        "once at the end)")
     a = p.parse_args(argv)
     npz = Path(a.npz)
     d = np.load(npz)
     pf = npz.with_name(npz.stem + ".paths.txt")
     res = run_baselines(d["X"], d["y"], load_split_vector(pf, a.splits), a.feat_len, a.seed,
-                        groups=load_session_vector(pf, a.splits))
+                        groups=load_date_vector(pf, a.splits), score_test=a.score_test)
     here = Path(__file__).parent
     with open(a.splits, newline="", encoding="utf-8") as f:
         in_npz = set(pf.read_text(encoding="utf-8").splitlines())
@@ -251,11 +333,13 @@ def main(argv=None):
                                                if r["relative_path"] not in in_npz)
     res["inputs_sha256"] = {n: hashlib.sha256((here / n).read_bytes()).hexdigest()
                             for n in ("manifest.csv", "splits.csv")}
+    res["inputs_sha256"]["npz"] = hashlib.sha256(npz.read_bytes()).hexdigest()  # deep_baseline refuses another npz
     out = Path(a.out) if a.out else npz.with_name(npz.stem + ".baselines.json")
     out.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"n": res["n"], "majority": res["majority_class_chance"],
                       **{m: {"selected": v["selected"], "val_macro_f1": v["val"]["macro_f1"],
-                             "test_acc": v["test"]["accuracy"], "test_macro_f1": v["test"]["macro_f1"]}
+                             **({"test_acc": v["test"]["accuracy"], "test_macro_f1": v["test"]["macro_f1"]}
+                                if "test" in v else {})}
                          for m, v in res["models"].items()}}, indent=1))
 
 
