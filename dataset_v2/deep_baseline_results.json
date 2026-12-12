@@ -1036,7 +1036,7 @@
     }
   },
   "provenance": {
-    "command": "python -m dataset_v2.deep_baseline --npz C:/Users/Sadassa/AppData/Local/Temp/vrg/vrgestures_v2.npz --seeds 0 1 2 --epochs 60 --out C:/Users/Sadassa/AppData/Local/Temp/vrg/deep_3seed_60ep.json",
+    "command": "python -m dataset_v2.deep_baseline --npz <abs>/vrgestures_v2.npz --seeds 0 1 2 --epochs 60 --out <abs>/deep_3seed_60ep.json",
     "seeds": [
       0,
       1,

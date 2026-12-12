@@ -2,11 +2,15 @@
 
 Same npz and ``splits.csv`` as ``baselines.py``. Channels are standardised with train statistics only; for each
 model the epoch is chosen on val macro-F1 only (best epoch's weights are kept), then the chosen model is scored on
-test ONCE. Reported: accuracy, macro-F1, session-cluster bootstrap 95% CIs (``baselines.cluster_bootstrap``) and
-the paired difference against the logistic regression of ``baselines_results.json`` (refit with its selected C and
-feat_len, same bootstrap resamples).
+test ONCE and only with ``--score-test`` (otherwise ``test_scored: false``, val metrics only). Reported: accuracy,
+macro-F1, within-hand accuracy / macro-F1 (ORACLE: uses the true hand group, see
+``baselines.within_hand_metrics``), date-cluster bootstrap 95% CIs over all seeds
+(``baselines.cluster_bootstrap``) and the paired difference against the logistic regression of the
+``--baselines-json`` file (refit with its selected C and feat_len, same bootstrap resamples).
+Both ``--baselines-json`` and ``--out`` are required; a mismatching npz hash or logreg refit is fatal.
 
-    python -m dataset_v2.deep_baseline --npz <dir>/vrgestures_v2.npz --splits dataset_v2/splits.csv
+    python -m dataset_v2.deep_baseline --npz <dir>/vrgestures_v2.npz --baselines-json <dir>/vrgestures_v2.baselines.json \\
+        --out <dir>/deep_baseline_results.json [--score-test]
 """
 import argparse
 import hashlib
@@ -16,7 +20,6 @@ import random
 import subprocess
 import sys
 import time
-import warnings
 from pathlib import Path
 
 import numpy as np
@@ -24,13 +27,15 @@ from sklearn.preprocessing import StandardScaler
 
 from .baselines import (
     N_BOOT,
-    ROOT_SESSION,
+    WITHIN_HAND_DEFINITION,
     cluster_bootstrap,
     flatten_features,
-    load_session_vector,
+    load_date_vector,
     load_split_vector,
     make_model,
     metrics,
+    redact_command,
+    within_hand_metrics,
 )
 
 MODELS = ("cnn", "gru")
@@ -79,15 +84,21 @@ def standardise(X, tr):
     return ((X - mu) / np.where(sd < 1e-6, 1.0, sd)).astype(np.float32)
 
 
-def _predict(model, X, bs=512):
+def _logits(model, X, bs=512):
     torch = _torch()
     model.eval()
     with torch.no_grad():
-        return np.concatenate([model(torch.from_numpy(X[i:i + bs])).argmax(1).numpy() for i in range(0, len(X), bs)])
+        return np.concatenate([model(torch.from_numpy(X[i:i + bs])).numpy() for i in range(0, len(X), bs)])
+
+
+def _predict(model, X, bs=512):
+    return _logits(model, X, bs).argmax(1)
 
 
 def train_one(name, Xtr, ytr, Xva, yva, n_classes, seed, epochs=30, lr=2e-3, bs=64, weight_decay=1e-4):
-    """Train with Adam; keep the weights of the epoch with the best val macro-F1 (val only). -> model, log."""
+    """Train with Adam; keep the weights of the epoch with the best val macro-F1 (val only). -> model, log.
+
+    ``Xva is None``: no epoch selection, the weights after the last epoch are kept (final refit on train+val)."""
     import copy
 
     from sklearn.metrics import f1_score
@@ -116,6 +127,10 @@ def train_one(name, Xtr, ytr, Xva, yva, n_classes, seed, epochs=30, lr=2e-3, bs=
             loss.backward()
             opt.step()
             tot += float(loss.detach()) * len(b)
+        if Xva is None:
+            log.append({"epoch": ep + 1, "train_loss": tot / len(xt)})
+            best = (0.0, copy.deepcopy(model.state_dict()), ep + 1)
+            continue
         f1 = float(f1_score(yva, _predict(model, Xva), labels=labels, average="macro", zero_division=0))
         log.append({"epoch": ep + 1, "train_loss": tot / len(xt), "val_macro_f1": f1})
         if f1 > best[0]:
@@ -125,10 +140,16 @@ def train_one(name, Xtr, ytr, Xva, yva, n_classes, seed, epochs=30, lr=2e-3, bs=
                    "hit_epoch_cap": best[2] == epochs}
 
 
-def run_deep(X, y, split, groups=None, seeds=(0,), models=MODELS, epochs=30, n_boot=N_BOOT, logreg=None, feat_len=16):
+def run_deep(X, y, split, groups=None, seeds=(0,), models=MODELS, epochs=30, n_boot=N_BOOT, logreg=None, feat_len=16,
+             score_test=False):
     """``logreg`` = {"C": float[, "stored_test_accuracy": float]} adds a refit logistic regression for the paired
-    difference. Each model is trained once per seed; ``out["models"][m]`` holds the FIRST seed's run (its test
-    predictions feed the bootstrap, ``ci_scope``), ``per_seed`` / ``mean_std`` summarise all seeds."""
+    difference. Each model is trained once per seed; ``out["models"][m]`` holds the FIRST seed's run,
+    ``per_seed`` / ``mean_std`` summarise all seeds, and the bootstrap CIs use the test predictions of ALL seeds
+    (seed-mean metric per resample, see ``cluster_bootstrap``). Within-hand accuracy / macro-F1 (see
+    ``baselines.within_hand_metrics``) are reported next to the 24-way numbers. A logreg refit that does not
+    reproduce ``stored_test_accuracy`` raises RuntimeError. Test is predicted and scored only with
+    ``score_test=True`` (``test_scored`` in the result); otherwise only val metrics are produced (no logreg
+    refit, no bootstrap)."""
     seeds = [int(s) for s in ([seeds] if np.isscalar(seeds) else seeds)]
     seed = seeds[0]
     tr, va, te = (split == "train"), (split == "val"), (split == "test")
@@ -139,8 +160,11 @@ def run_deep(X, y, split, groups=None, seeds=(0,), models=MODELS, epochs=30, n_b
     yi = np.asarray([idx[int(v)] for v in y], dtype=np.int64)
     Xs = standardise(X.astype(np.float32), tr)
     out = {"n": {"train": int(tr.sum()), "val": int(va.sum()), "test": int(te.sum())}, "labels": labels,
-           "seed": seed, "seeds": seeds, "epochs": epochs,
-           "ci_scope": f"seed {seed} run only (first of seeds); mean/std over seeds in models[*].mean_std",
+           "seed": seed, "seeds": seeds, "epochs": epochs, "test_scored": bool(score_test),
+           "ci_note": "the test split holds only a few recording dates, so percentile CIs over dates are very wide",
+           "within_hand_definition": WITHIN_HAND_DEFINITION,
+           "ci_scope": f"bootstrap over test dates; metric = mean over all {len(seeds)} seeds {seeds} in each "
+                       "resample (models[*] holds the first seed's run; mean/std over seeds in models[*].mean_std)",
            "input_shape": list(X.shape[1:]), "models": {}}
     test_pred = {}
     for name in models:
@@ -150,24 +174,39 @@ def run_deep(X, y, split, groups=None, seeds=(0,), models=MODELS, epochs=30, n_b
             m, info = train_one(name, Xs[tr], yi[tr], Xs[va], yi[va], len(labels), sd, epochs)
             print(f"trained {name} seed {sd} {time.time() - t0:.0f}s best epoch {info['selected_epoch']}",
                   file=sys.stderr, flush=True)
-            pv, pt = _predict(m, Xs[va]), _predict(m, Xs[te])  # test predicted once per trained model
-            pred = np.asarray(labels)[pt]
-            runs.append({**info, "seed": sd, "n_params": int(sum(p.numel() for p in m.parameters())),
-                         "train_seconds": time.time() - t0,
-                         "val": metrics(y[va], np.asarray(labels)[pv], labels), "test": metrics(y[te], pred, labels)})
-            if sd == seed:
-                test_pred[name] = pred
-        acc = np.array([r["test"]["accuracy"] for r in runs])
-        f1 = np.array([r["test"]["macro_f1"] for r in runs])
+            lab = np.asarray(labels)
+            run = {**info, "seed": sd, "n_params": int(sum(p.numel() for p in m.parameters())),
+                   "train_seconds": time.time() - t0, "val": metrics(y[va], lab[_predict(m, Xs[va])], labels)}
+            if score_test:
+                lt = _logits(m, Xs[te])  # test predicted once per trained model
+                pred = lab[lt.argmax(1)]
+                run["test"] = metrics(y[te], pred, labels)
+                run["within_hand"] = within_hand_metrics(lt, labels, y[te], labels)
+                test_pred.setdefault(name, []).append(pred)
+            runs.append(run)
+        ms = {}
+        if score_test:
+            for key, vals in (("test_accuracy", [r["test"]["accuracy"] for r in runs]),
+                              ("test_macro_f1", [r["test"]["macro_f1"] for r in runs]),
+                              ("within_hand_accuracy", [r["within_hand"]["accuracy"] for r in runs]),
+                              ("within_hand_macro_f1", [r["within_hand"]["macro_f1"] for r in runs])):
+                ms[key + "_mean"] = float(np.mean(vals))
+                if key.startswith("test"):
+                    ms[key + "_std"] = float(np.std(vals, ddof=0))
+        vf = [r["val"]["macro_f1"] for r in runs]
+        ms.update({"val_macro_f1_mean": float(np.mean(vf)), "val_macro_f1_std": float(np.std(vf, ddof=0))})
         out["models"][name] = {
             **runs[0],
-            "per_seed": [{"seed": r["seed"], "test_accuracy": r["test"]["accuracy"],
-                          "test_macro_f1": r["test"]["macro_f1"], "selected_epoch": r["selected_epoch"],
-                          "hit_epoch_cap": r["hit_epoch_cap"]} for r in runs],
-            "mean_std": {"test_accuracy_mean": float(acc.mean()), "test_accuracy_std": float(acc.std(ddof=0)),
-                         "test_macro_f1_mean": float(f1.mean()), "test_macro_f1_std": float(f1.std(ddof=0))},
-            "hit_epoch_cap_any": any(r["hit_epoch_cap"] for r in runs)}
-    if logreg is not None:
+            "per_seed": [{"seed": r["seed"], "val_macro_f1": r["val"]["macro_f1"],
+                          "selected_epoch": r["selected_epoch"], "hit_epoch_cap": r["hit_epoch_cap"],
+                          **({"test_accuracy": r["test"]["accuracy"], "test_macro_f1": r["test"]["macro_f1"],
+                              "within_hand_accuracy": r["within_hand"]["accuracy"],
+                              "within_hand_macro_f1": r["within_hand"]["macro_f1"]} if score_test else {})}
+                         for r in runs],
+            "mean_std": ms, "hit_epoch_cap_any": any(r["hit_epoch_cap"] for r in runs)}
+    if score_test:
+        print("SCORE-TEST: scoring the test split", file=sys.stderr, flush=True)
+    if score_test and logreg is not None:
         F = flatten_features(X, feat_len)
         sc = StandardScaler().fit(F[tr])
         lr = make_model("logreg", ("C", logreg["C"]), seed).fit(sc.transform(F[tr]), y[tr])
@@ -175,20 +214,30 @@ def run_deep(X, y, split, groups=None, seeds=(0,), models=MODELS, epochs=30, n_b
         out["logreg_refit"] = {"C": logreg["C"], "feat_len": feat_len, "test": metrics(y[te], test_pred["logreg"], labels)}
         stored = logreg.get("stored_test_accuracy")
         if stored is not None:
-            ok = abs(out["logreg_refit"]["test"]["accuracy"] - stored) <= 1e-6
-            out["logreg_refit_matches_stored"] = bool(ok)
-            if not ok:
-                warnings.warn(f"logreg refit test accuracy {out['logreg_refit']['test']['accuracy']!r} != stored "
-                              f"{stored!r}; paired differences are against a different model than published")
-    if groups is not None:
+            check_refit_matches(out["logreg_refit"]["test"]["accuracy"], stored)
+            out["logreg_refit_matches_stored"] = True
+    if groups is not None and score_test:
         sess = np.asarray(groups)[te]
         pairs = [(m, "logreg") for m in models] if logreg is not None else []
         out["bootstrap"] = cluster_bootstrap(y[te], test_pred, sess, labels, n_boot, seed, diff_pairs=pairs)
-        if (sess == ROOT_SESSION).any():
-            nr = sess != ROOT_SESSION
-            out["bootstrap_excl_root"] = cluster_bootstrap(
-                y[te][nr], {k: v[nr] for k, v in test_pred.items()}, sess[nr], labels, n_boot, seed, diff_pairs=pairs)
     return out
+
+
+def check_refit_matches(refit_accuracy, stored, tol=1e-6):
+    """Hard failure (not a warning): paired differences against a different logreg than the published one are void."""
+    if abs(refit_accuracy - stored) > tol:
+        raise RuntimeError(f"logreg refit test accuracy {refit_accuracy!r} != stored {stored!r}: the npz, split or "
+                           "baselines json differ from the run that produced the baselines json")
+
+
+def check_npz_hash(npz_sha256, expected):
+    """Hard failure when the npz is not the one the baselines json was produced from; a baselines json without
+    a recorded npz hash (``expected`` None) is also refused."""
+    if expected is None:
+        raise RuntimeError("baselines json has no inputs_sha256.npz: re-run dataset_v2.baselines to record it")
+    if npz_sha256 != expected:
+        raise RuntimeError(f"npz sha256 {npz_sha256} != {expected} recorded in the baselines json: "
+                           "re-run baselines on this npz, or pass the matching npz")
 
 
 def _sha(path):
@@ -207,33 +256,41 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--npz", required=True)
     p.add_argument("--splits", default=str(Path(__file__).parent / "splits.csv"))
-    p.add_argument("--baselines-json", default=str(Path(__file__).parent / "baselines_results.json"))
+    p.add_argument("--baselines-json", required=True,
+                   help="results json written by dataset_v2.baselines for this npz and split (input; never overwritten)")
     p.add_argument("--epochs", type=int, default=30)
     p.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4],
-                   help="train every model once per seed; bootstrap CIs use the first seed")
-    p.add_argument("--out", default=str(Path(__file__).parent / "deep_baseline_results.json"))
+                   help="train every model once per seed; bootstrap CIs use all seeds")
+    p.add_argument("--out", required=True, help="results json to write; no default, so committed results are never "
+                                                "overwritten by accident")
+    p.add_argument("--score-test", action="store_true",
+                   help="also score the test split (off by default; do it once, at the end)")
     a = p.parse_args(argv)
     torch = _torch()
     npz = Path(a.npz)
+    npz_sha = hashlib.sha256(npz.read_bytes()).hexdigest()
+    base = json.loads(Path(a.baselines_json).read_text(encoding="utf-8"))
+    check_npz_hash(npz_sha, base.get("inputs_sha256", {}).get("npz"))
     d = np.load(npz)
     pf = npz.with_name(npz.stem + ".paths.txt")
-    base = json.loads(Path(a.baselines_json).read_text(encoding="utf-8"))
-    res = run_deep(d["X"], d["y"], load_split_vector(pf, a.splits), load_session_vector(pf, a.splits), a.seeds,
-                   epochs=a.epochs, logreg={"C": base["models"]["logreg"]["selected"]["C"],
-                                            "stored_test_accuracy": base["models"]["logreg"]["test"]["accuracy"]},
-                   feat_len=base["feat_len"])
-    res["reference_logreg_in_baselines_json"] = base["models"]["logreg"]["test"]
-    res["provenance"] = {"command": "python -m dataset_v2.deep_baseline " + " ".join(argv if argv is not None else sys.argv[1:]),
-                         "seeds": a.seeds, "npz_sha256": hashlib.sha256(npz.read_bytes()).hexdigest(),
+    res = run_deep(d["X"], d["y"], load_split_vector(pf, a.splits), load_date_vector(pf, a.splits), a.seeds,
+                   epochs=a.epochs, feat_len=base["feat_len"], score_test=a.score_test,
+                   logreg={"C": base["models"]["logreg"]["selected"]["C"],
+                           "stored_test_accuracy": base["models"]["logreg"].get("test", {}).get("accuracy")})
+    res["reference_logreg_in_baselines_json"] = base["models"]["logreg"].get("test")
+    res["provenance"] = {"command": redact_command(argv if argv is not None else sys.argv[1:],
+                                                    "python -m dataset_v2.deep_baseline"),
+                         "seeds": a.seeds, "npz_sha256": npz_sha,
                          "splits_sha256": _sha(a.splits), "baselines_results_sha256": _sha(a.baselines_json),
                          "git_commit": _git_commit(), "torch_num_threads": torch.get_num_threads(),
                          "deterministic_algorithms": "warn_only",
                          "torch_version": torch.__version__, "python": platform.python_version(),
                          "device": "cpu"}
     Path(a.out).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"n": res["n"], **{m: {"epoch": v["selected_epoch"], "val_macro_f1": v["val"]["macro_f1"],
-                                           "test_acc": v["test"]["accuracy"], "test_macro_f1": v["test"]["macro_f1"]}
-                                        for m, v in res["models"].items()}}, indent=1))
+    print(json.dumps({"n": res["n"], "test_scored": res["test_scored"],
+                      **{m: {"epoch": v["selected_epoch"], "val_macro_f1": v["val"]["macro_f1"],
+                             **({"test_acc": v["test"]["accuracy"], "test_macro_f1": v["test"]["macro_f1"]}
+                                if "test" in v else {})} for m, v in res["models"].items()}}, indent=1))
 
 
 if __name__ == "__main__":
