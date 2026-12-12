@@ -1,3 +1,5 @@
+**LEGACY pipeline. Do not reuse its splits or numbers.** It trains on a different dataset (`.bin` msgpack recordings with different class ids than VRGestures v2) with an ungrouped random split, so its scores are not comparable to `dataset_v2` (date-grouped split). For current work see `dataset_v2/` and `docs/PRE_TRAINING_FIXES.md`.
+
 Install training-pins.txt (`pip install -r training-pins.txt`)
 Install deps/hydra-nevergrad-sweeper-1.2.0.tar (an edited version of the archive found in PyPi to account for numpy and nevergrad version incompatibilities)
 
