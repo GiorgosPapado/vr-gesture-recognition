@@ -12,23 +12,22 @@ Updated 2026-12-13. Branch `pre-training-fixes` (off `training-handover`), pushe
 | P4 val-only re-run on `hand-v1` | Done. Logreg val macro-F1 0.865, LDA 0.899 (grid edge), GRU 0.897 +/- 0.004, CNN 0.865 +/- 0.002 (hit epoch cap); grouped CV logreg 0.891, GRU 0.925; hand-presence floor 0.038. Joint rotations carry the signal (root-only about 0.5). Details: `docs/evaluation/hand-v1-baselines.md`. |
 | `hand-v1` freeze | **Frozen by the owner on 2026-12-13.** No feature or contract changes without re-running P4/P5 and spending a new test set. |
 | P5 test scoring (`grouped_cv --score-test`, CV selection then refit on train+val, test scored once per model) | **Logreg scored: test accuracy 0.888, macro-F1 0.876** (C=0.01; val 0.865, CV 0.891; `dataset_v2/results_hand_v1/test_scored_logreg.json`). **GRU scored: test accuracy 0.922, macro-F1 0.918** (weight decay 1e-5, refit 94 epochs, no cap hit; CV 0.925; `dataset_v2/results_hand_v1/test_scored_gru.json`). Both models are scored once; do not rerun or retune anything after seeing these numbers. Test is 2 dates / 926 recordings: wide uncertainty, date-grouped only. |
-| P6 JS extractor `webxr/hand_features.js` | Written, with generated constants (`webxr/hand_contract.js` from `dataset_v2/export_js_constants.py`, drift-checked by `dataset_v2/tests/test_js_constants.py`). **Its 15 JS tests (`webxr/tests/hand_features.test.mjs`) have NOT been run: Node is not installed on the training PC.** Install Node >= 18, run `node --test webxr/tests/`, expect a possible first-run fix. |
-| P7 parity (Python vs JS), P8 WebXR adapter | **Not started.** P7 needs Node. P8 device check stays NEEDS-HARDWARE. Use a float tolerance for parity (resampling differs from numpy by about 1e-16). |
+| P6 JS extractor `webxr/hand_features.js` | Done. Constants generated from `dataset_v2/hand_contract.py` (`export_js_constants.py`, drift-checked). 15 JS tests pass under Node (`node --test webxr/tests/`; Node 26 installed on the training PC). |
+| P7 parity (Python vs JS) | Done. `parity/test_hand_v1_parity.py`: 33 synthetic cases within 1e-5 abs + 1e-5 rel, plus a real-data test via `--recordings-root` (200 recordings: max abs diff 8.9e-16, 2 rejected by both sides). |
+| P8 WebXR adapter | **Not started.** Needs the WebXR 25-joint to 24-joint mapping, Unity<->WebXR conversion and the gesture start rule; its device check stays NEEDS-HARDWARE. |
 
 The earlier 150-channel numbers (logreg about 0.48, GRU about 0.43) are superseded: those features were effectively root plus hand presence.
 
 ## Committed vs not
 
-Everything up to the P4 results is committed and pushed on `pre-training-fixes`. The P5 logreg test result, the P6 JS extractor with its generator and tests, and this update are in the latest commit. The `/mlforge:init` files stay excluded locally via `.git/info/exclude` and must not be committed. Git history still contains an old username in a previous results file (not rewritten). No pull request has been opened.
+Everything through P7 (parity) and the test scores is committed and pushed on `pre-training-fixes`. The `/mlforge:init` files stay excluded locally via `.git/info/exclude` and must not be committed. Git history still contains an old username in a previous results file (not rewritten). No pull request has been opened.
 
 ## Next steps
 
-1. Add the logreg and GRU test scores to `docs/evaluation/hand-v1-baselines.md`, and regenerate `BASELINES.md` with test rows (the renderer currently has a val-only branch; check the scored branch).
-2. Install Node >= 18 and run the P6 JS tests; fix any first-run failures.
-3. P7: parity fixture in `parity/` (Python builder vs JS `buildHandV1` on the same recordings, float tolerance; real-recording tests env-gated, no real recording committed).
-4. P8: WebXR adapter (WebXR 25-joint to the 24 recorded joints mapping, Unity<->WebXR conversion, gesture start rule: one hand for one-hand gestures, both hands for Teleportation and Zoom). Needs a headset.
-5. Owner to confirm the GRU grid / epoch change reasoning (see the evaluation doc) and whether the CNN epoch cap should be raised.
-6. Run the reviewers (ml-systems for the feature path, code-reviewer for the loader and audit) on any further diff, then open a pull request.
+1. P8: WebXR adapter (WebXR 25-joint to the 24 recorded joints mapping, Unity<->WebXR conversion, gesture start rule: one hand for one-hand gestures, both hands for Teleportation and Zoom). Needs a headset.
+2. **No deployable model exists yet**: the training code never saves weights. Final GRU fit (weight decay 1e-5, about 94 epochs, train+val, several seeds), saved with `feature_version`, exported to ONNX and checked against PyTorch and the JS extractor. Owner decides whether the shipped fit includes the test dates (not recommended: nothing held out).
+3. Owner to confirm the GRU grid / epoch change reasoning (see the evaluation doc) and whether the CNN epoch cap should be raised.
+4. Run the reviewers (ml-systems for the feature path, code-reviewer for the loader, audit, JS and parity) on any further diff, then open a pull request.
 
 ## Caveats to keep in every result
 
