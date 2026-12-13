@@ -11,7 +11,7 @@ Updated 2026-12-13. Branch `pre-training-fixes` (off `training-handover`), pushe
 | `hand-v1` contract | Drafted (`docs/contracts/hand-track-input.md`) and built (`dataset_v2/hand_contract.py`, `loader.py`, `npz_layout.py`): 198 channels, rotation based. |
 | P4 val-only re-run on `hand-v1` | Done. Logreg val macro-F1 0.865, LDA 0.899 (grid edge), GRU 0.897 +/- 0.004, CNN 0.865 +/- 0.002 (hit epoch cap); grouped CV logreg 0.891, GRU 0.925; hand-presence floor 0.038. Joint rotations carry the signal (root-only about 0.5). Details: `docs/evaluation/hand-v1-baselines.md`. |
 | `hand-v1` freeze | **Frozen by the owner on 2026-12-13.** No feature or contract changes without re-running P4/P5 and spending a new test set. |
-| P5 test scoring (`grouped_cv --score-test`, CV selection then refit on train+val, test scored once per model) | **Logreg scored: test accuracy 0.888, macro-F1 0.876** (C=0.01; val 0.865, CV 0.891; `dataset_v2/results_hand_v1/test_scored_logreg.json`). **GRU: run was in progress when this was written; its result is NOT in the repo.** Do not rerun logreg or retune anything after seeing these numbers. If the GRU run is lost, rerunning it is allowed once (it was not completed, not re-tuned), and must be noted. Test is 2 dates / 926 recordings: wide uncertainty, date-grouped only. |
+| P5 test scoring (`grouped_cv --score-test`, CV selection then refit on train+val, test scored once per model) | **Logreg scored: test accuracy 0.888, macro-F1 0.876** (C=0.01; val 0.865, CV 0.891; `dataset_v2/results_hand_v1/test_scored_logreg.json`). **GRU scored: test accuracy 0.922, macro-F1 0.918** (weight decay 1e-5, refit 94 epochs, no cap hit; CV 0.925; `dataset_v2/results_hand_v1/test_scored_gru.json`). Both models are scored once; do not rerun or retune anything after seeing these numbers. Test is 2 dates / 926 recordings: wide uncertainty, date-grouped only. |
 | P6 JS extractor `webxr/hand_features.js` | Written, with generated constants (`webxr/hand_contract.js` from `dataset_v2/export_js_constants.py`, drift-checked by `dataset_v2/tests/test_js_constants.py`). **Its 15 JS tests (`webxr/tests/hand_features.test.mjs`) have NOT been run: Node is not installed on the training PC.** Install Node >= 18, run `node --test webxr/tests/`, expect a possible first-run fix. |
 | P7 parity (Python vs JS), P8 WebXR adapter | **Not started.** P7 needs Node. P8 device check stays NEEDS-HARDWARE. Use a float tolerance for parity (resampling differs from numpy by about 1e-16). |
 
@@ -23,7 +23,7 @@ Everything up to the P4 results is committed and pushed on `pre-training-fixes`.
 
 ## Next steps
 
-1. Get the GRU test score (see the P5 row), add it to `dataset_v2/results_hand_v1/` and `docs/evaluation/hand-v1-baselines.md`, and regenerate `BASELINES.md` with test rows (the renderer currently has a val-only branch; check the scored branch).
+1. Add the logreg and GRU test scores to `docs/evaluation/hand-v1-baselines.md`, and regenerate `BASELINES.md` with test rows (the renderer currently has a val-only branch; check the scored branch).
 2. Install Node >= 18 and run the P6 JS tests; fix any first-run failures.
 3. P7: parity fixture in `parity/` (Python builder vs JS `buildHandV1` on the same recordings, float tolerance; real-recording tests env-gated, no real recording committed).
 4. P8: WebXR adapter (WebXR 25-joint to the 24 recorded joints mapping, Unity<->WebXR conversion, gesture start rule: one hand for one-hand gestures, both hands for Teleportation and Zoom). Needs a headset.
