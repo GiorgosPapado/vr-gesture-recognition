@@ -27,8 +27,10 @@ from .baselines import (
     redact_command,
     within_hand_metrics,
 )
+from .npz_layout import add_layout_args, load_layout, select_channels
 
-GRU_GRID = [("weight_decay", v) for v in (1e-5, 1e-4, 1e-3)]
+GRU_GRID = [("weight_decay", v) for v in (0.0, 1e-6, 1e-5, 1e-4)]
+DEFAULT_GRU_EPOCHS = 120
 
 
 def grouped_folds(groups, n_folds=5, seed=0):
@@ -103,7 +105,8 @@ def _gru_fns(X, y, labels, seed, epochs, chosen=None):
     return GRU_GRID, fit_predict, final
 
 
-def run_cv(X, y, split, groups, model="logreg", n_folds=5, seed=0, feat_len=16, epochs=60, score_test=False):
+def run_cv(X, y, split, groups, model="logreg", n_folds=5, seed=0, feat_len=16, epochs=DEFAULT_GRU_EPOCHS,
+           score_test=False):
     """Select a hyper-parameter by date-grouped CV on train+val; refit on train+val; test only if ``score_test``.
     GRU: epoch selection inside a fold uses that fold's held-out rows, so its CV score is optimistic (equally for
     every candidate). The refit on train+val trains for the MEDIAN over folds of the CV-chosen best epoch of the
@@ -156,16 +159,23 @@ def main(argv=None):
     p.add_argument("--folds", type=int, default=5)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--feat-len", type=int, default=16)
-    p.add_argument("--epochs", type=int, default=60, help="GRU maximum epochs (cap)")
+    p.add_argument("--epochs", type=int, default=DEFAULT_GRU_EPOCHS, help="GRU maximum epochs (cap)")
     p.add_argument("--score-test", action="store_true",
                    help="also score the test split ONCE with the selected model (off by default; logged)")
     p.add_argument("--out", required=True)
+    add_layout_args(p, channels=True)
     a = p.parse_args(argv)
     npz = Path(a.npz)
+    layout = load_layout(npz, a.allow_legacy)
+    if a.channels != "all" and a.score_test:
+        p.error("--channels ablations are validation-only: do not combine with --score-test")
     d = np.load(npz)
+    X, names = select_channels(d["X"], layout, a.channels)
     pf = npz.with_name(npz.stem + ".paths.txt")
-    res = run_cv(d["X"], d["y"], load_split_vector(pf, a.splits), load_date_vector(pf, a.splits), a.model, a.folds,
+    res = run_cv(X, d["y"], load_split_vector(pf, a.splits), load_date_vector(pf, a.splits), a.model, a.folds,
                  a.seed, a.feat_len, a.epochs, a.score_test)
+    res["feature_version"] = layout["feature_version"]
+    res["channels"] = {"subset": a.channels, "n_channels": int(X.shape[2])}
     res["command"] = redact_command(argv if argv is not None else sys.argv[1:], "python -m dataset_v2.grouped_cv")
     Path(a.out).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"selected": res["selected"], "test_scored": res["test_scored"]}))

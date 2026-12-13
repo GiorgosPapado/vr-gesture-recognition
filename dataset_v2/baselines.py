@@ -26,6 +26,8 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, f1_score, recall_score
 from sklearn.preprocessing import StandardScaler
 
+from .npz_layout import add_layout_args, channel_mask, load_layout, side_masks
+
 GRIDS = {
     "logreg": [("C", c) for c in (0.001, 0.01, 0.1, 1.0, 10.0, 100.0)],
     "lda": [("shrinkage", v) for v in (0.001, 0.01, 0.1, 0.5, 0.9)],
@@ -63,15 +65,22 @@ def hand_group(class_ids):
     return np.where(c <= 10, 0, np.where(c <= 21, 1, 2))
 
 
-def hand_presence(X):
-    """Which hand is present, from the data only. The absent hand is zero-filled; channels are laid out as
-    [left 72 local + 3 root | right 72 local + 3 root]."""
+def hand_presence(X, channel_names=None):
+    """Which hand is present, from the data only. The absent hand is zero-filled. With ``channel_names`` (from the
+    npz meta) the left / right channels are chosen by their ``left_`` / ``right_`` prefix; without, the channels are
+    assumed to be two equal halves [left | right] (the layout of every loader version)."""
+    if channel_names is not None:
+        lm, rm = side_masks(channel_names)
+        if not (lm.any() and rm.any()) or len(lm) != X.shape[2]:
+            raise ValueError("channel_names must name left_ and right_ channels, one per channel of X")
+        return (np.abs(X[:, :, lm]).max(axis=(1, 2)) > 0), (np.abs(X[:, :, rm]).max(axis=(1, 2)) > 0)
     h = X.shape[2] // 2
     return (np.abs(X[:, :, :h]).max(axis=(1, 2)) > 0), (np.abs(X[:, :, h:]).max(axis=(1, 2)) > 0)
 
 
 def local_pos_channels(n_channels):
-    """Boolean mask of the local joint-position channels (drops the 3 root channels of each hand)."""
+    """LEGACY (v0-pos150, no channel names): boolean mask of the local joint-position channels, assuming
+    [72 local + 3 root] per hand. With channel names use ``npz_layout.channel_mask(names, "local_pos")``."""
     h = n_channels // 2
     m = np.zeros(n_channels, dtype=bool)
     m[:h - 3] = True
@@ -229,9 +238,14 @@ def _run_models(F, y, tr, va, te, groups, labels, seed, models, score_test=False
 
 
 def run_baselines(X, y, split, feat_len=16, seed=0, models=("logreg", "lda"), groups=None, n_boot=N_BOOT,
-                  ablation=True, score_test=False):
+                  ablation=True, score_test=False, channel_names=None, feature_version=None, ablations=()):
     """``groups`` = per-recording group id (dates; enables the cluster bootstrap). Test metrics are computed only
-    with ``score_test=True`` (``test_scored`` in the result); otherwise only train/val are used."""
+    with ``score_test=True`` (``test_scored`` in the result); otherwise only train/val are used.
+
+    ``channel_names`` (npz meta) drive the hand presence and the channel subsets; ``feature_version`` is recorded.
+    ``ablation`` = the local-joint-position-only ablation (only when the layout has local_pos channels; hand-v1
+    has none). ``ablations`` = extra channel subsets from ``("root", "rotations")``, stored as
+    ``ablation_root_only`` / ``ablation_rotations_only`` (each trains the same models on that subset)."""
     tr, va, te = (split == "train"), (split == "val"), (split == "test")
     if not (tr.any() and va.any() and te.any()):
         raise ValueError("train/val/test must all be non-empty")
@@ -246,12 +260,14 @@ def run_baselines(X, y, split, feat_len=16, seed=0, models=("logreg", "lda"), gr
                                      "val_accuracy": float((y[va] == maj).mean()),
                                      "uniform_chance": 1.0 / len(labels)}}
     out["test_scored"] = bool(score_test)
+    out["feature_version"] = feature_version
+    out["n_channels"] = int(X.shape[2])
     if score_test:
         print("SCORE-TEST: scoring the test split", file=sys.stderr, flush=True)
         out["majority_class_chance"]["test_accuracy"] = float((y[te] == maj).mean())
     out["models"], test_pred = _run_models(F, y, tr, va, te, groups, labels, seed, models, score_test)
     # hand-presence-only baseline: cell = (left present, right present); predict the train-majority class of the cell
-    lp, rp = hand_presence(X)
+    lp, rp = hand_presence(X, channel_names)
     key = lp.astype(int) * 2 + rp.astype(int)
     out["hand_presence_baseline"] = {
         "description": "features = (left hand present, right hand present); predict the train-majority class of that cell",
@@ -271,13 +287,28 @@ def run_baselines(X, y, split, feat_len=16, seed=0, models=("logreg", "lda"), gr
             nr = sess != ROOT_SESSION
             out["bootstrap_excl_root"] = cluster_bootstrap(
                 y[te][nr], {k: v[nr] for k, v in test_pred.items()}, sess[nr], labels, n_boot, seed)
-    if ablation:
-        ch = local_pos_channels(X.shape[2])
+    if ablations and score_test:
+        raise ValueError("channel ablations are validation-only: do not combine them with score_test")
+    # ablations (these and the legacy local-pos one) are NEVER test-scored, even when score_test is set
+    for kind in ablations:
+        if kind not in ("root", "rotations"):
+            raise ValueError(f"unknown ablation {kind!r}; choose root or rotations")
+        if channel_names is None:
+            raise ValueError("channel ablations need channel_names (the npz meta.json)")
+        ch = channel_mask(channel_names, kind)
+        if not ch.any():
+            raise ValueError(f"no {kind!r} channels in this layout")
+        Fa = flatten_features(X[:, :, ch], feat_len)
+        abl, _ = _run_models(Fa, y, tr, va, te, groups, labels, seed, models, False)
+        out[f"ablation_{kind}_only"] = {"n_channels": int(ch.sum()), "n_features": int(Fa.shape[1]), "models": abl}
+    has_local = True if channel_names is None else bool(channel_mask(channel_names, "local_pos").any())
+    if ablation and has_local:
+        ch = local_pos_channels(X.shape[2]) if channel_names is None else channel_mask(channel_names, "local_pos")
         mx = np.abs(X[:, :, ch]).max(axis=(0, 1))
         out["local_pos_stats"] = {"n_channels": int(ch.sum()), "n_channels_max_abs_above_1e-6": int((mx > 1e-6).sum()),
                                   "median_channel_max_abs": float(np.median(mx)), "max_abs": float(mx.max())}
         Fl = flatten_features(X[:, :, ch], feat_len)
-        abl, _ = _run_models(Fl, y, tr, va, te, groups, labels, seed, models, score_test)
+        abl, _ = _run_models(Fl, y, tr, va, te, groups, labels, seed, models, False)
         out["ablation_local_pos_only"] = {"n_features": int(Fl.shape[1]), "models": abl}
     return out
 
@@ -320,12 +351,20 @@ def main(argv=None):
     p.add_argument("--score-test", action="store_true",
                    help="also score the test split (off by default: select via dataset_v2.grouped_cv, score test "
                         "once at the end)")
+    p.add_argument("--ablations", nargs="+", choices=("root", "rotations"), default=[],
+                   help="also train on root-only and/or rotations-only channels (chosen from the npz meta)")
+    add_layout_args(p)
     a = p.parse_args(argv)
+    if a.ablations and a.score_test:
+        p.error("--ablations are validation-only: do not combine with --score-test")
     npz = Path(a.npz)
+    layout = load_layout(npz, a.allow_legacy)
     d = np.load(npz)
     pf = npz.with_name(npz.stem + ".paths.txt")
     res = run_baselines(d["X"], d["y"], load_split_vector(pf, a.splits), a.feat_len, a.seed,
-                        groups=load_date_vector(pf, a.splits), score_test=a.score_test)
+                        groups=load_date_vector(pf, a.splits), score_test=a.score_test,
+                        channel_names=layout["channel_names"], feature_version=layout["feature_version"],
+                        ablations=tuple(a.ablations))
     here = Path(__file__).parent
     with open(a.splits, newline="", encoding="utf-8") as f:
         in_npz = set(pf.read_text(encoding="utf-8").splitlines())

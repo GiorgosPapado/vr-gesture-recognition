@@ -152,6 +152,21 @@ def test_run_cv_gru_records_median_epoch():
     assert g["refit_epochs"] == int(np.median(g["cv_selected_epochs_per_fold"])) and "caveat" in g
     assert g["hit_epoch_cap_any_fold"] == (max(g["cv_selected_epochs_per_fold"]) >= 3)
     assert r["test_scored"] and 0 <= r["test"]["accuracy"] <= 1
+    assert isinstance(r["selected_on_grid_edge"], bool)
+
+
+def test_gru_grid_extends_below_1e5_and_default_epochs():
+    from dataset_v2.grouped_cv import DEFAULT_GRU_EPOCHS, GRU_GRID
+    assert [v for _, v in GRU_GRID] == [0.0, 1e-6, 1e-5, 1e-4] and DEFAULT_GRU_EPOCHS == 120
+
+
+def test_deep_run_records_weight_decay():
+    pytest.importorskip("torch")
+    from dataset_v2.deep_baseline import run_deep
+    X, y = _tiny_seq()
+    split = np.array((["train"] * 6 + ["val"] * 2 + ["test"] * 2) * 9)
+    r = run_deep(X, y, split, None, seeds=(0,), models=("gru",), epochs=2, weight_decay=1e-6)
+    assert r["weight_decay"] == 1e-6 and r["epochs"] == 2 and r["models_trained"] == ["gru"]
 
 
 def test_deep_run_without_score_test_has_no_test_metrics():
