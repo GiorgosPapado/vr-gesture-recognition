@@ -353,3 +353,22 @@ def test_render_val_only_shows_version_ablations_and_not_scored():
     md = render(r)
     assert "hand-v1" in md and "test_scored: false" in md and "NOT scored" in md
     assert "| root_only |" in md and "| rotations_only |" in md
+
+
+def test_render_test_scored_table_from_json(tmp_path):
+    from dataset_v2.classes import CLASSES
+    from dataset_v2.render_baselines_md import load_test_scored, render
+    d = {"model": "logreg", "feature_version": "hand-v1", "channels": {"n_channels": 198}, "n_folds": 5,
+         "n_dates_pool": 8, "n_pool": 100, "selected": {"C": 0.01},
+         "cv": [{"param": {"C": 0.01}, "mean_macro_f1": 0.8}],
+         "test": {"accuracy": 0.7, "macro_f1": 0.6,
+                  "per_class_recall": {str(i): (0.1 if i == 1 else 0.9) for i in range(len(CLASSES))}}}
+    (tmp_path / "test_scored_logreg.json").write_text(json.dumps(d), encoding="utf-8")
+    e = {"selected": {"C": 1.0}, "selected_on_grid_edge": False, "n_iter_reached": 12,
+         "val": {"accuracy": 0.5, "macro_f1": 0.25}}
+    r = {"test_scored": False, "feature_version": "hand-v1", "n_channels": 198, "n_features": 10, "feat_len": 16,
+         "n": {"train": 1, "val": 2, "test": 3}, "seed": 0, "models": {"logreg": e}}
+    md = render(r, load_test_scored(tmp_path))
+    assert "## Test (scored once)" in md and "## Main result (validation)" in md
+    assert f"| logreg | C=0.01 | 0.800 | 0.700 | 0.600 | {CLASSES[1]} (0.10) |" in md
+    assert "## Test (scored once)" not in render(r)

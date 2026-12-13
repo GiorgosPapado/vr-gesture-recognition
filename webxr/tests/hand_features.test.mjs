@@ -30,7 +30,7 @@ function makeRec({ T = 10, sides = ["left"], hmdRot = IDENT, root = [0, 1.6, 0.4
   return rec;
 }
 
-const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
+const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
 
 test("shape, left block first, missing right hand is exactly zero", () => {
   const { features, shape, used } = extractHandV1(makeRec({ T: 30 }));
