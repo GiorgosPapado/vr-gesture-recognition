@@ -1,0 +1,6 @@
+{
+  "name": "vrg-webxr",
+  "private": true,
+  "description": "Marks webxr/*.js as ES modules for Node (tests: node --test webxr/tests/)",
+  "type": "module"
+}
