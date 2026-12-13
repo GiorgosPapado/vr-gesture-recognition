@@ -1,51 +1,38 @@
 # Pre-training fixes: status handover
 
-Written 2026-12-12. Branch `pre-training-fixes` (off `training-handover`). **Nothing is committed or pushed.** Plan: `docs/PRE_TRAINING_FIXES.md`. Setup and reproduce commands: `docs/TRAINING_HANDOVER.md`.
+Updated 2026-12-13. Branch `pre-training-fixes` (off `training-handover`). **Nothing is committed or pushed.** Plans: `docs/PRE_TRAINING_FIXES.md`, `docs/plans/input-contracts-two-tracks.md`. Setup and reproduce commands: `docs/TRAINING_HANDOVER.md`.
 
-## Done (uncommitted in the working tree)
+## Current state
 
-| Fix | State |
+| Item | State |
 |---|---|
-| 2 date-grouped split | Done. 6/2/2 dates (train/val/test), seed 19, 5,143 / 1,086 / 929 recordings. `(root)` dropped. Reviewed. |
-| 3 fresh test split | Gating done (`--score-test` on `baselines`, `deep_baseline`, `grouped_cv`). Test NOT scored yet. |
-| 5 sha256 + duplicates | Done. 0 exact duplicate groups. Exact hashes only, no near-duplicates. |
-| 6 explicit paths, hash failure | Done. `deep_baseline` requires `--baselines-json` and `--out`; missing or mismatched npz hash raises. |
-| 7 within_hand metrics | Done, but oracle (uses the true hand group) and identical to 24-way accuracy on this data, because the hand group is always predicted correctly. Uninformative. |
-| 8 label mismatch | Done, redefined (file `class_ID` is a legacy per-name id). 0 files excluded on the real data. |
-| 9 mirror augmentation | None exists. Any future mirror must swap Left/Right via `classes.py`. |
-| 10 bootstrap over all seeds | Done for `deep_baseline`. `baselines.py` bootstrap is single-seed (`n_seeds: 1` in its JSON). |
-| 11 username scrub | Code redacts new provenance. The committed `deep_baseline_results.json` command was hand-redacted. Git history still contains the old value (not rewritten). |
-| 12 pins | `dataset_v2/requirements.txt`. |
-| 13 handover doc | `docs/TRAINING_HANDOVER.md` rewritten. |
-| legacy mark | `training/components/ml/README.md`. |
+| Date-grouped split, sha256/duplicate checks, explicit paths, label-mismatch handling, pins, handover doc | Done (earlier fixes 2, 5, 6, 8, 12, 13). |
+| P1 schema audit | Done. No controller data in any usable recording. The controller track is a **non-goal** (not trainable from this dataset). |
+| `hand-v1` contract | Drafted (`docs/contracts/hand-track-input.md`) and built (`dataset_v2/hand_contract.py`, `loader.py`, `npz_layout.py`): 198 channels, rotation based. |
+| P4 val-only re-run on `hand-v1` | Done. Logreg val macro-F1 0.865, LDA 0.899 (grid edge), GRU 0.897 +/- 0.004, CNN 0.865 +/- 0.002 (hit epoch cap); grouped CV logreg 0.891, GRU 0.925; hand-presence floor 0.038. Joint rotations carry the signal (root-only about 0.5). Details: `docs/evaluation/hand-v1-baselines.md`. |
+| P5 test scoring | **Held** until the owner freezes `hand-v1`. Test is not scored anywhere. |
+| JS extractor, parity fixture, WebXR adapter | **Not started.** |
 
-Corrections to the plan (found in the data): the date is in the **file name** (`<Class> <n> <hash> <DD> <Month> <HH> <MM> <k>.json`), because the two numbers in the session folder name are hour and minute, so there are 10 dates, not 18. The in-file `class_ID` is not the global id.
+The earlier 150-channel numbers (logreg about 0.48, GRU about 0.43) are superseded: those features were effectively root plus hand presence.
 
-Checks last run: ruff (`dataset_v2/ruff.toml`, via a separate install) pass; `pytest dataset_v2/tests` 54 passed; `git diff --check` clean. Not run: `make lint`, `make typecheck`, `make test-unit`, mypy.
+## Committed vs not
 
-## Fix 4: in progress
+Nothing on this branch is committed. Working tree holds: modified `dataset_v2/*` (loader, baselines, deep_baseline, grouped_cv, renderer, tests, DATA_CARD, BASELINES.md, the two `*_results.json` now holding hand-v1 val-only results), new `dataset_v2/{hand_contract,npz_layout,schema_audit,derive_sign_reference}.py`, new tests, `dataset_v2/results_hand_v1/` (CV and deep ablation JSONs), `docs/contracts/`, `docs/evaluation/`, `docs/plans/`, and edits to `docs/ARCHITECTURE.md` and `docs/TRAINING_HANDOVER.md`. The `/mlforge:init` files stay excluded locally via `.git/info/exclude` and must not be committed. `manifest.csv` and `splits.csv` are CRLF from regeneration; verify `* text=auto` normalises them on commit. Git history still contains an old username in a previous results file (not rewritten).
 
-A validation-only run (no test scoring) with the widened tuning (logreg C up to 100, `max_iter` 5000; GRU `grouped_cv --epochs 60`) was started. Its outputs are in the session scratch folder, not the repo, and are lost if that is cleaned. Earlier run with the narrower grid (stale, for reference only), validation macro-F1: logreg 0.483 (best C at grid edge, unconverged), GRU 0.435 +/- 0.013 over 3 seeds, CNN 0.292, hand-presence-only 0.038, chance about 0.042. Grouped CV over 8 train+val dates: logreg 0.461, GRU 0.384.
+## Next steps
 
-Remaining for fix 4:
-1. Re-run in order: `loader`, `baselines`, `deep_baseline --seeds 0 1 2 --epochs 60`, `grouped_cv --model logreg`, `grouped_cv --model gru --epochs 60`. Env vars `VRG_V2_RECORDINGS_ROOT` and `VRG_V2_CHECK_FILE` point at the rebuilt recordings and the Zenodo check file (see TRAINING_HANDOVER.md). Run `baselines` before `deep_baseline`.
-2. Check `selected_on_grid_edge`, `n_iter_reached`, and `hit_epoch_cap_any_fold` in the outputs.
-3. Score the test split **once**, with `--score-test`, using the selected settings. Log it. Do not tune after that.
-4. Copy the final JSONs into `dataset_v2/` (this replaces the stale session-split results) and regenerate `BASELINES.md` (`render_baselines_md.py`).
-5. Final review, then commit in logical commits and push `pre-training-fixes`. The `/mlforge:init` files are excluded locally via `.git/info/exclude` and must not be committed. `manifest.csv` and `splits.csv` are CRLF from the regeneration; `* text=auto` should normalize on commit, verify.
-
-## Not started: fix 1 (input contracts)
-
-Two tracks, each needs a client-compatible input contract (shape, channel order, units, resampling, normalisation) under `contracts/` or `docs/`:
-- **Hand track:** the v2 loader builds 150 channels (24 joint positions per hand plus HMD-relative root, resampled to 64 steps). No client computes these. Needs a WebXR extractor and a parity fixture in `parity/`.
-- **Controller track:** clients send a controller-translation tensor `[1,3|4,T]`. First check whether the v2 JSON carries controller poses. If not, record that and train the hand track only.
-
-Next step agreed with the owner: plan this with the `mlforge:planner` agent after the push.
+1. Owner decisions: freeze (or change) `hand-v1`; confirm the GRU grid / epoch settings that were changed after seeing validation (see the evaluation doc); decide whether to extend the CNN epoch cap.
+2. P5: score test once with `--score-test` and the selected settings, log it, no tuning afterwards; regenerate `BASELINES.md`.
+3. Then the JS extractor, parity fixture in `parity/` and WebXR adapter.
+4. Review, then commit in logical commits and push.
 
 ## Caveats to keep in every result
 
 - Splits are **date-grouped**. There is no participant id, so participant independence is never claimed.
-- The test split is 2 dates (929 recordings); CIs are very wide.
+- Val is 2 dates, the test split is 2 dates (926 recordings in the npz), CV uses 8 dates; uncertainty is wide.
 - The old test split is spent. Do not reuse old numbers or the legacy `training/components/ml` pipeline.
 - Committed ONNX files have unknown provenance; do not use them as baselines.
+- `within_hand` metrics are oracle and uninformative here.
 - Local mlforge setup (`.claude/`, `CLAUDE.md`, `Makefile`, `contracts/`, `*.template`) exists on this machine only. The generated `Makefile` is CRLF, which GNU make usually rejects.
+
+Checks last run (this update): ruff on `dataset_v2`, `pytest dataset_v2/tests`, `git diff --check`; see the final report of the session. Not run: `make lint`, `make typecheck`, `make test-unit`, mypy.
