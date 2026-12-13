@@ -17,6 +17,8 @@ flowchart LR
 
 Which ONNX file is the shipped one, and its exact input contract, is not established by the repository (see `MODELS.md`).
 
+Input contracts for the next training round (hand track `hand-v1`; controller track documented as a non-goal) are in [`contracts/`](contracts/README.md).
+
 ## Preprocessing comparison
 
 All rows describe what the code does today. Line numbers refer to the files at the time of writing.

@@ -79,6 +79,8 @@ Random sample of 300 in-vocabulary included recordings (seed 0):
 
 The frame rate is far from constant across recordings (p5 36 Hz); resampling to a fixed length ignores real time.
 
+Full-data audit (all 7,158 usable recordings; `docs/contracts/v2-schema-audit.md`): T 37 to 721 frames (0.65 to 10 s), median about 69 Hz. The per-joint `pos` is one constant bind-pose table (identical in every frame), so the gesture lives in the joint rotations and the hand-root trajectory. Model input contracts built from this: [`docs/contracts/`](../docs/contracts/README.md). The sample table above is older and narrower than the full-data ranges.
+
 ## Splits and baselines
 
 Participant ids are not in the files, and no session-to-participant mapping is available: the author states that if
