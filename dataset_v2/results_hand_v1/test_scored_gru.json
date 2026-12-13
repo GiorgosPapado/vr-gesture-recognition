@@ -1,0 +1,125 @@
+{
+  "model": "gru",
+  "grouping": "recording date (date-grouped; no participant id exists)",
+  "n_folds": 5,
+  "seed": 0,
+  "n_pool": 6209,
+  "n_dates_pool": 8,
+  "cv": [
+    {
+      "param": {
+        "weight_decay": 0.0
+      },
+      "fold_macro_f1": [
+        0.9123484811839108,
+        0.944733018216375,
+        0.8826929175774613,
+        0.9251288005647931,
+        0.9539116638701639
+      ],
+      "mean_macro_f1": 0.9237629762825408
+    },
+    {
+      "param": {
+        "weight_decay": 1e-06
+      },
+      "fold_macro_f1": [
+        0.916163708816354,
+        0.9427801322099428,
+        0.8785013362324389,
+        0.9239297719579914,
+        0.9456953562248301
+      ],
+      "mean_macro_f1": 0.9214140610883115
+    },
+    {
+      "param": {
+        "weight_decay": 1e-05
+      },
+      "fold_macro_f1": [
+        0.9242682990917981,
+        0.9439634746123589,
+        0.8802610406520888,
+        0.9281026013921436,
+        0.950517231287121
+      ],
+      "mean_macro_f1": 0.925422529407102
+    },
+    {
+      "param": {
+        "weight_decay": 0.0001
+      },
+      "fold_macro_f1": [
+        0.9156706905367707,
+        0.9415556020643976,
+        0.8781247603024074,
+        0.9299721634637281,
+        0.945112950877277
+      ],
+      "mean_macro_f1": 0.9220872334489162
+    }
+  ],
+  "selected": {
+    "weight_decay": 1e-05
+  },
+  "test_scored": true,
+  "selected_on_grid_edge": false,
+  "gru": {
+    "cv_selected_epochs_per_fold": [
+      94,
+      105,
+      112,
+      73,
+      56
+    ],
+    "refit_epochs": 94,
+    "max_epochs": 120,
+    "hit_epoch_cap_any_fold": false,
+    "caveat": "CV scores pick the best epoch on the held-out fold, so they are optimistic (equally for all candidates); the refit uses the median chosen epoch, last-epoch weights"
+  },
+  "test": {
+    "accuracy": 0.9222462203023758,
+    "macro_f1": 0.9176033604870565,
+    "per_class_recall": {
+      "0": 0.6486486486486487,
+      "1": 0.7368421052631579,
+      "2": 1.0,
+      "3": 1.0,
+      "4": 1.0,
+      "5": 1.0,
+      "6": 0.9696969696969697,
+      "7": 1.0,
+      "8": 1.0,
+      "9": 1.0,
+      "10": 1.0,
+      "11": 0.875,
+      "12": 0.9056603773584906,
+      "13": 1.0,
+      "14": 0.9148936170212766,
+      "15": 0.925,
+      "16": 0.725,
+      "17": 0.9642857142857143,
+      "18": 0.975609756097561,
+      "19": 0.975,
+      "20": 0.8888888888888888,
+      "21": 0.9166666666666666,
+      "22": 1.0,
+      "23": 0.74
+    }
+  },
+  "within_hand": {
+    "accuracy": 0.9222462203023758,
+    "macro_f1": 0.9176033604870565,
+    "definition": "oracle (uses the true hand group): prediction restricted to the classes of the true hand group; macro-F1 over all labels; predicted_group = group from the model's own argmax",
+    "predicted_group": {
+      "accuracy": 0.9222462203023758,
+      "macro_f1": 0.9176033604870565
+    }
+  },
+  "feature_version": "hand-v1",
+  "channels": {
+    "subset": "all",
+    "n_channels": 198
+  },
+  "command": "python -m dataset_v2.grouped_cv --npz <abs>/vrgestures_v2.npz --model gru --out <abs>/final_gru.json --score-test"
+}
