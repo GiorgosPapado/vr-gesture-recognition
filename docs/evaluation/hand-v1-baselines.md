@@ -1,8 +1,8 @@
-# hand-v1 baselines (validation only until the owner freezes the features)
+# hand-v1 baselines (validation and CV, plus one test scoring of logreg and GRU)
 
-Plan: `docs/plans/input-contracts-two-tracks.md` (P4). Contract: `docs/contracts/hand-track-input.md`. Results are in `dataset_v2/baselines_results.json`, `dataset_v2/deep_baseline_results.json` and `dataset_v2/results_hand_v1/` (rendered summary: `dataset_v2/BASELINES.md`). Every JSON has `feature_version: hand-v1` and `test_scored: false`.
+Plan: `docs/plans/input-contracts-two-tracks.md` (P4). Contract: `docs/contracts/hand-track-input.md`. Results are in `dataset_v2/baselines_results.json`, `dataset_v2/deep_baseline_results.json` and `dataset_v2/results_hand_v1/` (rendered summary: `dataset_v2/BASELINES.md`). Every JSON has `feature_version: hand-v1`; all are `test_scored: false` except `results_hand_v1/test_scored_logreg.json` and `test_scored_gru.json` (see Test results).
 
-**The test split is NOT scored.** All numbers below are validation or grouped-CV numbers. P5 (single test scoring) is held until the owner freezes `hand-v1`.
+**The val and CV numbers below are not test numbers.** After the owner froze `hand-v1`, the test split was scored once each for logreg and GRU (section "Test results"). LDA and CNN were not test-scored.
 
 These numbers **supersede** the earlier 150-channel runs (logreg about 0.48, GRU about 0.43 val macro-F1). Those features were in effect HMD-relative root plus hand presence: local joint positions were almost all zero in that export. The improvement to about 0.87 to 0.90 comes from the joint rotations in `hand-v1`; see the ablations.
 
@@ -61,6 +61,21 @@ Joint rotations carry almost all the signal: rotations alone reach 0.82 to 0.88,
 
 Per-class F1 and the Q3 (world-axes root) and Q4 (forward-kinematics) variants: not run.
 
+## Test results (scored once, hand-v1 frozen)
+
+Protocol: features frozen (`hand-v1`, 198 channels). Each model came from `grouped_cv --score-test`: hyper-parameter chosen by 5-fold date-grouped CV over the 8 train+val dates (6209 recordings), refit on train+val, test scored once, no retuning afterwards. Source: `dataset_v2/results_hand_v1/test_scored_logreg.json` and `test_scored_gru.json`; rendered in `dataset_v2/BASELINES.md` ("Test (scored once)").
+
+| Model | selected | CV macro-F1 | test accuracy | test macro-F1 |
+|---|---|---|---|---|
+| logreg | C=0.01 | 0.891 | 0.888 | 0.876 |
+| GRU | weight_decay=1e-5, refit 94 epochs | 0.925 | 0.922 | 0.918 |
+
+(Exact: logreg 0.8877 / 0.8760; GRU 0.9222 / 0.9176.)
+
+- Per-class test recall, weakest classes: logreg LeftClose 0.47, LeftOpenPalm 0.66, LeftPush 0.73, Zoom 0.74; GRU LeftClick 0.65, RightOpenPalm 0.73, LeftClose 0.74, Zoom 0.74. Five (logreg) and ten (GRU) classes have recall 1.00. Full table in `BASELINES.md`.
+- Test is 2 dates / 926 recordings, so per-class recalls rest on a few dozen recordings each (a single recording moves a class by several points).
+- No bootstrap CI: the JSONs contain none, and none was computed. Do not rank logreg vs GRU on a 0.03 gap from one 2-date test split.
+
 ## Caveats
 
 - Date-grouped, not participant-grouped: no participant id exists, so a person recorded on several dates can sit in train and val. No claim of participant independence.
@@ -68,6 +83,7 @@ Per-class F1 and the Q3 (world-axes root) and Q4 (forward-kinematics) variants: 
 - LDA beating logreg and GRU with its shrinkage at the grid edge is a flag, not a ranking; no CIs were computed on val.
 - The CNN hit the epoch cap; the GRU, rotations-only and root-only GRU runs did not.
 - GRU grid and epoch settings were adjusted after seeing earlier validation results (above).
-- Test scored: no. Do not cite any of these numbers as test performance.
+- Only the "Test results" section holds test numbers, and only for logreg and GRU. The val/CV numbers above must not be cited as test performance.
+- Test caveats: date-grouped, no participant independence (a person may appear in train and test); test is only 2 dates / 926 recordings; the GRU grid and epoch cap were changed after seeing validation results (Protocol change), so the GRU test score is not a pre-registered result; LDA and CNN were not test-scored, and LDA had the best val macro-F1, so its test performance is unknown.
 
 Note on `deep_baseline --channels`: the logreg refit is only produced with `--score-test`, which channel ablations refuse, so no all-channel C is reused on a subset. Subset logreg numbers come from `baselines` ablations and `grouped_cv --channels`, which reselect C.
