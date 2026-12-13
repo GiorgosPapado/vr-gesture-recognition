@@ -3,9 +3,11 @@ import json
 from collections import Counter
 
 import numpy as np
+import pytest
 
 from dataset_v2 import baselines, build_manifest, loader, splits
 from dataset_v2.classes import CLASSES, normalise
+from dataset_v2.hand_contract import LEGACY_V0
 
 
 def _manifest(tree):
@@ -62,9 +64,12 @@ def test_loader_shapes_and_resample(tree):
     s = loader.recording_to_series(rec)
     assert s.shape == (len(rec["timestamps"]), 150)
     assert np.all(s[:, 75:] == 0)  # right hand absent
-    arr, nfr, name = loader.load_fixed(f, length=16)
+    with pytest.warns(DeprecationWarning, match="v0-pos150"):
+        arr, nfr, name = loader.load_fixed(f, length=16, feature_version=LEGACY_V0)
     assert arr.shape == (16, 150) and arr.dtype == np.float32 and name == "LeftClick"
-    assert loader.load_fixed(f, length=40, pad=True)[0].shape == (40, 150)
+    assert loader.load_fixed(f, length=40, pad=True, feature_version=LEGACY_V0)[0].shape == (40, 150)
+    arr, _, _ = loader.load_fixed(f, length=16)  # default is hand-v1
+    assert arr.shape == (16, 198)
     lin = loader.resample_linear(np.arange(5.0)[:, None], 9)
     assert np.allclose(lin[:, 0], np.linspace(0, 4, 9))
     rot = loader.recording_to_series(rec, ("local_rot", "global_rot"))
@@ -74,14 +79,15 @@ def test_loader_shapes_and_resample(tree):
 def test_build_and_save_npz(tree, tmp_path):
     rows, _, _ = _manifest(tree)
     X, y, sess, sessions, paths, nfr, problems = loader.build_arrays(rows, tree[0], length=8, workers=2)
-    assert X.shape == (tree[3] - 2 + 2, 8, 150) and len(sessions) == 9 and not problems
+    assert X.shape == (tree[3] - 2 + 2, 8, 198) and len(sessions) == 9 and not problems
     assert len(y) == len(sess) == len(paths) == len(nfr)
     out = loader.save_npz(tmp_path / "d.npz", X, y, sess, sessions, CLASSES,
                           loader.DEFAULT_FEATURES, 8, False, True, paths)
     meta = json.loads(out.with_name("d.meta.json").read_text())
-    assert meta["n"] == len(X) and meta["has_subject"] is False and meta["n_channels"] == 150
+    assert meta["n"] == len(X) and meta["has_subject"] is False and meta["n_channels"] == 198
+    assert meta["feature_version"] == "hand-v1"
     d = np.load(out)
-    assert set(d.files) == {"X", "y", "session"}
+    assert set(d.files) == {"X", "y", "session", "feature_version"} and str(d["feature_version"]) == "hand-v1"
 
 
 def test_splits_disjoint_and_seeded(tree, tmp_path):

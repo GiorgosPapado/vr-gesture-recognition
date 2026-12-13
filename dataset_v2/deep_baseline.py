@@ -37,6 +37,7 @@ from .baselines import (
     redact_command,
     within_hand_metrics,
 )
+from .npz_layout import add_layout_args, load_layout, select_channels
 
 MODELS = ("cnn", "gru")
 
@@ -141,8 +142,9 @@ def train_one(name, Xtr, ytr, Xva, yva, n_classes, seed, epochs=30, lr=2e-3, bs=
 
 
 def run_deep(X, y, split, groups=None, seeds=(0,), models=MODELS, epochs=30, n_boot=N_BOOT, logreg=None, feat_len=16,
-             score_test=False):
-    """``logreg`` = {"C": float[, "stored_test_accuracy": float]} adds a refit logistic regression for the paired
+             score_test=False, weight_decay=1e-4):
+    """``weight_decay`` (Adam, every model) is recorded in the result; pass the grouped_cv-selected value.
+    ``logreg`` = {"C": float[, "stored_test_accuracy": float]} adds a refit logistic regression for the paired
     difference. Each model is trained once per seed; ``out["models"][m]`` holds the FIRST seed's run,
     ``per_seed`` / ``mean_std`` summarise all seeds, and the bootstrap CIs use the test predictions of ALL seeds
     (seed-mean metric per resample, see ``cluster_bootstrap``). Within-hand accuracy / macro-F1 (see
@@ -160,7 +162,8 @@ def run_deep(X, y, split, groups=None, seeds=(0,), models=MODELS, epochs=30, n_b
     yi = np.asarray([idx[int(v)] for v in y], dtype=np.int64)
     Xs = standardise(X.astype(np.float32), tr)
     out = {"n": {"train": int(tr.sum()), "val": int(va.sum()), "test": int(te.sum())}, "labels": labels,
-           "seed": seed, "seeds": seeds, "epochs": epochs, "test_scored": bool(score_test),
+           "seed": seed, "seeds": seeds, "epochs": epochs, "weight_decay": float(weight_decay), "models_trained": list(models),
+           "test_scored": bool(score_test),
            "ci_note": "the test split holds only a few recording dates, so percentile CIs over dates are very wide",
            "within_hand_definition": WITHIN_HAND_DEFINITION,
            "ci_scope": f"bootstrap over test dates; metric = mean over all {len(seeds)} seeds {seeds} in each "
@@ -171,7 +174,8 @@ def run_deep(X, y, split, groups=None, seeds=(0,), models=MODELS, epochs=30, n_b
         runs = []
         for sd in seeds:
             t0 = time.time()
-            m, info = train_one(name, Xs[tr], yi[tr], Xs[va], yi[va], len(labels), sd, epochs)
+            m, info = train_one(name, Xs[tr], yi[tr], Xs[va], yi[va], len(labels), sd, epochs,
+                                weight_decay=weight_decay)
             print(f"trained {name} seed {sd} {time.time() - t0:.0f}s best epoch {info['selected_epoch']}",
                   file=sys.stderr, flush=True)
             lab = np.asarray(labels)
@@ -258,25 +262,39 @@ def main(argv=None):
     p.add_argument("--splits", default=str(Path(__file__).parent / "splits.csv"))
     p.add_argument("--baselines-json", required=True,
                    help="results json written by dataset_v2.baselines for this npz and split (input; never overwritten)")
-    p.add_argument("--epochs", type=int, default=30)
+    p.add_argument("--epochs", type=int, default=30, help="epoch cap (use the grouped_cv refit_epochs / cap)")
+    p.add_argument("--weight-decay", type=float, default=1e-4, help="Adam weight decay (use the grouped_cv-selected one)")
+    p.add_argument("--models", nargs="+", choices=MODELS, default=list(MODELS),
+                   help="models to train (e.g. only gru when the settings were selected for the GRU)")
     p.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4],
                    help="train every model once per seed; bootstrap CIs use all seeds")
     p.add_argument("--out", required=True, help="results json to write; no default, so committed results are never "
                                                 "overwritten by accident")
     p.add_argument("--score-test", action="store_true",
                    help="also score the test split (off by default; do it once, at the end)")
+    add_layout_args(p, channels=True)
     a = p.parse_args(argv)
     torch = _torch()
     npz = Path(a.npz)
     npz_sha = hashlib.sha256(npz.read_bytes()).hexdigest()
     base = json.loads(Path(a.baselines_json).read_text(encoding="utf-8"))
     check_npz_hash(npz_sha, base.get("inputs_sha256", {}).get("npz"))
+    layout = load_layout(npz, a.allow_legacy)
+    if base.get("feature_version") != layout["feature_version"]:
+        raise RuntimeError(f"baselines json feature_version {base.get('feature_version')!r} != npz "
+                           f"{layout['feature_version']!r}: re-run dataset_v2.baselines on this npz")
+    if a.channels != "all" and a.score_test:
+        p.error("--channels ablations are validation-only: do not combine with --score-test")
     d = np.load(npz)
+    X, _ = select_channels(d["X"], layout, a.channels)
     pf = npz.with_name(npz.stem + ".paths.txt")
-    res = run_deep(d["X"], d["y"], load_split_vector(pf, a.splits), load_date_vector(pf, a.splits), a.seeds,
-                   epochs=a.epochs, feat_len=base["feat_len"], score_test=a.score_test,
+    res = run_deep(X, d["y"], load_split_vector(pf, a.splits), load_date_vector(pf, a.splits), a.seeds,
+                   models=tuple(a.models), epochs=a.epochs, weight_decay=a.weight_decay,
+                   feat_len=base["feat_len"], score_test=a.score_test,
                    logreg={"C": base["models"]["logreg"]["selected"]["C"],
                            "stored_test_accuracy": base["models"]["logreg"].get("test", {}).get("accuracy")})
+    res["feature_version"] = layout["feature_version"]
+    res["channels"] = {"subset": a.channels, "n_channels": int(X.shape[2])}
     res["reference_logreg_in_baselines_json"] = base["models"]["logreg"].get("test")
     res["provenance"] = {"command": redact_command(argv if argv is not None else sys.argv[1:],
                                                     "python -m dataset_v2.deep_baseline"),

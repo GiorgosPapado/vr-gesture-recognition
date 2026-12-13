@@ -35,7 +35,11 @@ python -m dataset_v2.baselines --npz <outside-repo>/vrgestures_v2.npz --out <out
 python -m dataset_v2.deep_baseline --npz <outside-repo>/vrgestures_v2.npz \
     --baselines-json <outside-repo>/baselines.json --out <outside-repo>/deep_baseline.json --seeds 0 1 2 --epochs 60
 python -m dataset_v2.grouped_cv --npz <outside-repo>/vrgestures_v2.npz --model logreg --out <outside-repo>/cv_logreg.json
-python -m dataset_v2.grouped_cv --npz <outside-repo>/vrgestures_v2.npz --model gru --epochs 60 --out <outside-repo>/cv_gru.json   # --epochs = GRU epoch cap, default 60
+python -m dataset_v2.grouped_cv --npz <outside-repo>/vrgestures_v2.npz --model gru --out <outside-repo>/cv_gru.json   # --epochs = GRU epoch cap, default 120; grid weight_decay 0, 1e-6, 1e-5, 1e-4
+# Final scoring: read cv_gru.json -> selected.weight_decay, gru.refit_epochs (check selected_on_grid_edge and
+# gru.hit_epoch_cap_any_fold), then ONCE: deep_baseline with those settings and --score-test
+python -m dataset_v2.deep_baseline --npz <outside-repo>/vrgestures_v2.npz --baselines-json <outside-repo>/baselines.json \
+    --models gru --weight-decay <selected> --epochs <refit_epochs> --seeds 0 1 2 3 4 --out <outside-repo>/final_gru.json --score-test
 # ONCE, at the very end (fresh test set, never for model selection): add --score-test to baselines,
 # deep_baseline (and grouped_cv); each logs "SCORE-TEST" and records test_scored: true
 ```
