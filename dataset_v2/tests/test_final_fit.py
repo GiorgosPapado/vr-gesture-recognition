@@ -1,4 +1,6 @@
+import csv
 import json
+import subprocess
 
 import numpy as np
 import pytest
@@ -7,7 +9,20 @@ pytest.importorskip("torch")
 
 from dataset_v2 import final_fit  # noqa: E402
 from dataset_v2.classes import CLASSES  # noqa: E402
+from dataset_v2.deep_baseline import _sha, _torch  # noqa: E402
+from dataset_v2.hand_contract import HAND_V1, N_CHANNELS, N_STEPS  # noqa: E402
 from dataset_v2.model_card import REQUIRED_KEYS, validate_sidecar  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _restore_torch_global_state():
+    """train_one switches on deterministic algorithms and caps the threads; undo it so other tests are unaffected."""
+    torch = _torch()
+    det, warn_only, threads = (torch.are_deterministic_algorithms_enabled(),
+                               torch.is_deterministic_algorithms_warn_only_enabled(), torch.get_num_threads())
+    yield
+    torch.use_deterministic_algorithms(det, warn_only=warn_only)
+    torch.set_num_threads(threads)
 
 
 def _data(n=60, T=8, C=6, k=3, seed=0):
@@ -94,7 +109,8 @@ def _card(**over):
     kw = dict(model_id="hand-v1-gru-r1", seed=0, recipe=recipe,
               scaler={"mean": np.zeros(2, np.float32), "std": np.ones(2, np.float32)}, names=["a", "b"],
               data={"npz_sha256": "x", "splits_sha256": "y", "paths_sha256": "z", "split_seed_used": 19,
-                    "grouping_key": "date", "n_pool": 10, "n_dates_pool": 8, "n_test_in_fit": 0},
+                    "grouping_key": "date", "n_pool": 10, "n_dates_pool": 8, "n_test_in_fit": 0,
+                    "recipe_sha256": "r", "recipe_custom": False},
               identity={"performed": False}, pt_sha256="p", train_loss=0.1, allow_dirty=False, command="c",
               recipe_source="s", git_commit="abc", dirty=False)
     kw.update(over)
@@ -144,4 +160,92 @@ def test_main_refuses_non_hand_v1_npz_and_repo_out(tmp_path):
         final_fit.main(["--npz", str(npz), "--out", str(tmp_path / "o"), "--allow-dirty"])
     with pytest.raises(SystemExit):
         final_fit.main(["--npz", str(npz), "--out", str(final_fit.Path(final_fit.__file__).parent / "m")])
+    assert not (tmp_path / "o").exists()
+
+
+def test_recipe_cv_score_is_the_selected_entry_not_the_max(tmp_path):
+    r = json.loads(final_fit.DEFAULT_RECIPE.read_text(encoding="utf-8"))
+    wd = r["selected"]["weight_decay"]
+    for c in r["cv"]:
+        c["mean_macro_f1"] = 0.5
+        if c["param"]["weight_decay"] == wd:
+            c["mean_macro_f1"] = 0.4  # the selected entry is NOT the highest here
+    f = tmp_path / "r.json"
+    f.write_text(json.dumps(r), encoding="utf-8")
+    assert final_fit.load_recipe(f)["cv_macro_f1_selected"] == 0.4
+    r["cv"] = [c for c in r["cv"] if c["param"]["weight_decay"] != wd]
+    f.write_text(json.dumps(r), encoding="utf-8")
+    with pytest.raises(ValueError, match="selected weight_decay"):
+        final_fit.load_recipe(f)
+
+
+def test_training_defaults_match_the_scored_recipe_and_are_in_the_sidecar():
+    td = final_fit.training_defaults()
+    assert td == {"lr": 2e-3, "batch_size": 64, "hidden": 64, "dropout": 0.3}
+    rec = _card()["recipe"]
+    assert (rec["lr"], rec["batch_size"], rec["hidden"], rec["dropout"]) == (2e-3, 64, 64, 0.3)
+
+
+def test_unknown_git_state_counts_as_dirty(monkeypatch):
+    def boom(*a, **k):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    assert final_fit._dirty() is True
+
+
+def _write_hand_v1_dataset(root, perturb_test=False, n=240):
+    """Tiny but real-shaped hand-v1 npz + paths + meta + splits.csv (every class in train+val, 8 dates)."""
+    rng = np.random.RandomState(0)
+    y = np.arange(n) % len(CLASSES)
+    X = (rng.randn(n, N_STEPS, N_CHANNELS) * 0.3).astype(np.float32)
+    X[:, :, : len(CLASSES)] += 2.0 * np.eye(len(CLASSES), dtype=np.float32)[y][:, None, :]
+    split = np.array((["train"] * 6 + ["val"] * 2 + ["test"] * 2) * (n // 10))
+    if perturb_test:
+        X[split == "test"] += 1000.0
+    root.mkdir(parents=True, exist_ok=True)
+    npz = root / "vrgestures_v2.npz"
+    np.savez(npz, X=X, y=y)
+    rels = [f"r{i}.json" for i in range(n)]
+    (root / "vrgestures_v2.paths.txt").write_text("\n".join(rels), encoding="utf-8")
+    (root / "vrgestures_v2.meta.json").write_text(
+        json.dumps({"feature_version": HAND_V1, "channel_names": [f"c{i}" for i in range(N_CHANNELS)]}), encoding="utf-8")
+    with open(root / "splits.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["relative_path", "date", "split"])
+        w.writerows([r, f"d{i % 8}", split[i]] for i, r in enumerate(rels))
+    recipe = json.loads(final_fit.DEFAULT_RECIPE.read_text(encoding="utf-8"))
+    recipe.update(n_pool=int((split != "test").sum()), n_dates_pool=8)
+    recipe["gru"]["refit_epochs"] = 1
+    (root / "recipe.json").write_text(json.dumps(recipe), encoding="utf-8")
+    return npz
+
+
+def _run_main(root, out, *extra):
+    final_fit.main(["--npz", str(root / "vrgestures_v2.npz"), "--splits", str(root / "splits.csv"),
+                    "--recipe", str(root / "recipe.json"), "--out", str(out), "--allow-dirty",
+                    "--allow-custom-recipe", *extra])
+    return json.loads((out / "hand-v1-gru-r1.json").read_text(encoding="utf-8"))
+
+
+def test_main_end_to_end_ignores_test_rows_and_gates_the_identity_check(tmp_path):
+    _write_hand_v1_dataset(tmp_path / "a")
+    _write_hand_v1_dataset(tmp_path / "b", perturb_test=True)  # same pool rows, test rows changed
+    card_a = _run_main(tmp_path / "a", tmp_path / "out_a")
+    card_b = _run_main(tmp_path / "b", tmp_path / "out_b")
+    assert _sha(tmp_path / "out_a" / "hand-v1-gru-r1.pt") == _sha(tmp_path / "out_b" / "hand-v1-gru-r1.pt")
+    assert card_a["scaler"] == card_b["scaler"] and card_a["pt_sha256"] == card_b["pt_sha256"]
+    assert card_a["metrics_reference"]["identity_check"]["performed"] is False  # not requested: test rows never read
+    assert card_a["data"]["n_test_in_fit"] == 0 and card_a["data"]["recipe_custom"] is True
+    assert card_a["data"]["recipe_sha256"] == _sha(tmp_path / "a" / "recipe.json")
+    assert card_a["code"]["allow_dirty"] is True and card_a["classes"] == list(CLASSES)
+    card_c = _run_main(tmp_path / "a", tmp_path / "out_c", "--identity-check")
+    assert card_c["metrics_reference"]["identity_check"]["performed"] is True
+
+
+def test_main_refuses_a_recipe_other_than_the_committed_one(tmp_path):
+    _write_hand_v1_dataset(tmp_path / "a")
+    with pytest.raises(SystemExit):
+        final_fit.main(["--npz", str(tmp_path / "a" / "vrgestures_v2.npz"), "--recipe", str(tmp_path / "a" / "recipe.json"),
+                        "--out", str(tmp_path / "o"), "--allow-dirty"])
     assert not (tmp_path / "o").exists()

@@ -4,7 +4,6 @@ from collections import Counter
 
 import numpy as np
 import pytest
-
 from dataset_v2 import baselines, build_manifest, loader, splits
 from dataset_v2.classes import CLASSES, normalise
 from dataset_v2.hand_contract import LEGACY_V0

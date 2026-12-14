@@ -12,6 +12,7 @@ Files written: ``<model-id>.pt`` (tensors only: state_dict + scaler mean/std, lo
 ``<model-id>.json`` (sidecar, validated by ``model_card``)."""
 import argparse
 import hashlib
+import inspect
 import json
 import platform
 import subprocess
@@ -23,7 +24,7 @@ import numpy as np
 
 from .baselines import load_date_vector, load_split_vector, metrics, redact_command
 from .classes import CLASSES
-from .deep_baseline import _git_commit, _logits, _sha, _torch, standardise, train_one
+from .deep_baseline import _git_commit, _logits, _sha, _torch, build_model, train_one
 from .hand_contract import HAND_V1, N_CHANNELS, N_STEPS
 from .model_card import CAVEATS, validate_sidecar
 from .npz_layout import load_layout
@@ -50,10 +51,22 @@ def load_recipe(path=DEFAULT_RECIPE):
         problems.append("hit_epoch_cap_any_fold differs from the recorded False")
     if problems:
         raise ValueError(f"recipe file is not the frozen hand-v1 GRU recipe: {problems}")
-    return {"weight_decay": float(r["selected"]["weight_decay"]), "epochs": int(r["gru"]["refit_epochs"]),
+    wd = float(r["selected"]["weight_decay"])
+    chosen = [c for c in r["cv"] if float(c["param"]["weight_decay"]) == wd]
+    if len(chosen) != 1:
+        raise ValueError(f"recipe file: expected exactly one cv entry with the selected weight_decay, got {len(chosen)}")
+    return {"weight_decay": wd, "epochs": int(r["gru"]["refit_epochs"]),
             "n_pool": int(r["n_pool"]), "n_dates_pool": int(r["n_dates_pool"]), "cv_seed": int(r["seed"]),
-            "cv_macro_f1_selected": float(max(c["mean_macro_f1"] for c in r["cv"])),
+            "cv_macro_f1_selected": float(chosen[0]["mean_macro_f1"]),
             "test_accuracy": float(r["test"]["accuracy"]), "test_macro_f1": float(r["test"]["macro_f1"])}
+
+
+def training_defaults():
+    """lr, batch size, hidden size and dropout as ``train_one`` / ``build_model`` apply them (read from their signatures,
+    so the sidecar cannot drift from what the fit used; the scored run used these defaults)."""
+    t, b = inspect.signature(train_one).parameters, inspect.signature(build_model).parameters
+    return {"lr": t["lr"].default, "batch_size": t["bs"].default, "hidden": b["hidden"].default,
+            "dropout": b["dropout"].default}
 
 
 def pool_mask(split):
@@ -78,13 +91,13 @@ def class_index(y, n_classes=len(CLASSES)):
 
 def fit_final(X_pool, yi_pool, n_classes, seed, epochs, weight_decay):
     """Fit on the given (pool-only) rows with standardisation stats from those rows; last-epoch weights.
-    -> model, {"mean": (C,), "std": (C,)}, last train loss. The std uses the same rule as ``standardise``."""
+    -> model, {"mean": (C,), "std": (C,)}, last train loss. The std uses the same rule as ``standardise``
+    (sd < 1e-6 -> 1); the training inputs are built from the returned stats, so training and the baked-in scaler agree."""
     X = X_pool.astype(np.float32)
-    allrows = np.ones(len(X), dtype=bool)
-    Z = standardise(X, allrows)
     mu = X.mean(axis=(0, 1))
     sd = X.std(axis=(0, 1))
     sd = np.where(sd < 1e-6, 1.0, sd).astype(np.float32)
+    Z = ((X - mu) / sd).astype(np.float32)  # the exact expression the exported graph applies, from the returned stats
     model, info = train_one("gru", Z, yi_pool, None, None, n_classes, seed, epochs, weight_decay=weight_decay)
     return model, {"mean": mu.astype(np.float32), "std": sd}, info["epochs"][-1]["train_loss"]
 
@@ -104,12 +117,13 @@ def identity_check(model, scaler, X_test, y_test_idx, recipe, n_classes=len(CLAS
 
 
 def _dirty():
+    """True if tracked files have uncommitted changes. If git cannot answer, that counts as dirty (never silently clean)."""
     try:
         out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True,
                              check=True, cwd=Path(__file__).parent, timeout=10).stdout
         return bool(out.strip())
     except Exception:
-        return None
+        return True
 
 
 def _names_sha(names):
@@ -119,14 +133,17 @@ def _names_sha(names):
 def build_sidecar(*, model_id, seed, recipe, scaler, names, data, identity, pt_sha256, train_loss, allow_dirty, command,
                   recipe_source, git_commit, dirty):
     torch = _torch()
+    td = training_defaults()
     card = {
         "model_id": model_id, "feature_version": HAND_V1, "classes": list(CLASSES),
         "input": {"name": "hand_v1", "shape": ["B", N_STEPS, N_CHANNELS], "dtype": "float32",
                   "channel_names_sha256": _names_sha(names), "channel_names": list(names)},
         "scaler": {"mean": [float(v) for v in scaler["mean"]], "std": [float(v) for v in scaler["std"]],
                    "fit_on": "train+val"},
-        "recipe": {"model": "gru(198->64, 1 layer, batch_first) + dropout 0.3 + linear(64->24)", "optimizer": "adam",
-                   "lr": 2e-3, "batch_size": 64, "weight_decay": recipe["weight_decay"], "epochs": recipe["epochs"],
+        "recipe": {"model": f"gru({N_CHANNELS}->{td['hidden']}, 1 layer, batch_first) + dropout {td['dropout']} + "
+                            f"linear({td['hidden']}->{len(CLASSES)})", "optimizer": "adam",
+                   "lr": td["lr"], "batch_size": td["batch_size"], "hidden": td["hidden"], "dropout": td["dropout"],
+                   "weight_decay": recipe["weight_decay"], "epochs": recipe["epochs"],
                    "weights": "last epoch, no validation, no early stopping",
                    "refit_epochs_source": f"{recipe_source} (median of the CV-chosen fold epochs)"},
         "seed": seed, "final_train_loss": float(train_loss),
@@ -134,13 +151,21 @@ def build_sidecar(*, model_id, seed, recipe, scaler, names, data, identity, pt_s
         "data": data,
         "code": {"git_commit": git_commit, "dirty": dirty, "allow_dirty": bool(allow_dirty), "command": command},
         "env": {"torch": torch.__version__, "numpy": np.__version__, "python": platform.python_version(),
-                "threads": int(torch.get_num_threads()), "deterministic": "warn_only", "device": "cpu"},
+                "threads": int(torch.get_num_threads()), "device": "cpu",
+                "deterministic": "requested: use_deterministic_algorithms(True, warn_only=True); "
+                                 "a setting, not a verified result"},
         "metrics_reference": {"source": recipe_source, "test_accuracy": recipe["test_accuracy"],
                               "test_macro_f1": recipe["test_macro_f1"],
                               "cv_macro_f1_selected": recipe["cv_macro_f1_selected"], "identity_check": identity},
         "caveats": list(CAVEATS), "pt_sha256": pt_sha256,
     }
     return validate_sidecar(card)
+
+
+def class_index_with(y, mask):
+    """Test-row labels as 0..23 indices (ids are the indices once all 24 exist in the whole npz)."""
+    class_index(y)  # asserts all 24 ids exist in the npz
+    return np.asarray(y[mask]).astype(np.int64)
 
 
 def main(argv=None):
@@ -153,7 +178,10 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--identity-check", action="store_true",
                    help="predict the test split once and compare with the stored scored metrics (pass/fail only)")
-    p.add_argument("--allow-dirty", action="store_true", help="allow a tracked-file-dirty git tree (recorded)")
+    p.add_argument("--allow-dirty", action="store_true",
+                   help="allow a tracked-file-dirty git tree, or one whose state git cannot report (recorded)")
+    p.add_argument("--allow-custom-recipe", action="store_true",
+                   help="allow --recipe to differ from the committed recipe file (recorded; not for a shipped model)")
     a = p.parse_args(argv)
     out = Path(a.out).resolve()
     repo = Path(__file__).resolve().parents[1]
@@ -161,7 +189,11 @@ def main(argv=None):
         p.error("--out must be outside the repository (weights are never committed)")
     dirty = _dirty()
     if dirty and not a.allow_dirty:
-        p.error("git tree has uncommitted changes to tracked files: commit them or pass --allow-dirty (recorded)")
+        p.error("git tree has uncommitted changes to tracked files (or git cannot report its state): "
+                "commit them or pass --allow-dirty (recorded)")
+    custom = Path(a.recipe).resolve() != DEFAULT_RECIPE.resolve()
+    if custom and not a.allow_custom_recipe:
+        p.error("--recipe is not the committed recipe file: pass --allow-custom-recipe to use it anyway (recorded)")
     recipe = load_recipe(a.recipe)
     npz = Path(a.npz)
     layout = load_layout(npz)  # refuses a non-hand-v1 / unversioned npz
@@ -197,21 +229,17 @@ def main(argv=None):
                 "scaler_std": torch.from_numpy(scaler["std"])}, pt)
     data = {"npz_sha256": _sha(npz), "splits_sha256": _sha(a.splits), "paths_sha256": _sha(pf),
             "split_seed_used": SPLIT_SEED_USED, "grouping_key": "date", "n_pool": int(pool.sum()),
-            "n_dates_pool": n_dates, "n_test_in_fit": 0}
+            "n_dates_pool": n_dates, "n_test_in_fit": 0, "recipe_sha256": _sha(a.recipe),
+            "recipe_custom": custom}
     card = build_sidecar(model_id=a.model_id, seed=a.seed, recipe=recipe, scaler=scaler, names=layout["channel_names"],
                          data=data, identity=identity, pt_sha256=_sha(pt), train_loss=last_loss,
                          allow_dirty=a.allow_dirty, git_commit=_git_commit(), dirty=dirty,
-                         recipe_source="dataset_v2/results_hand_v1/test_scored_gru.json",
+                         recipe_source=("custom recipe file (--allow-custom-recipe)" if custom
+                                        else "dataset_v2/results_hand_v1/test_scored_gru.json"),
                          command=redact_command(argv if argv is not None else sys.argv[1:],
                                                 "python -m dataset_v2.final_fit"))
     (out / f"{a.model_id}.json").write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {pt.name} and {a.model_id}.json (pt sha256 {card['pt_sha256']})")
-
-
-def class_index_with(y, mask):
-    """Test-row labels as 0..23 indices (ids are the indices once all 24 exist in the whole npz)."""
-    class_index(y)  # asserts all 24 ids exist in the npz
-    return np.asarray(y[mask]).astype(np.int64)
 
 
 if __name__ == "__main__":

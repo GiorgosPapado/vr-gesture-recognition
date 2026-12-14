@@ -3,6 +3,7 @@
   "private": true,
   "description": "Dev-only: three.js for running webxr/gesture_engine.js preprocessing under Node",
   "type": "module",
+  "engines": { "node": ">=20" },
   "dependencies": {
     "three": "0.160.0"
   }

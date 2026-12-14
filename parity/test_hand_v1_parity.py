@@ -21,11 +21,11 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-import gen_hand_v1_fixtures as gen  # noqa: E402
-from test_parity import _find_node  # noqa: E402
-
 from dataset_v2 import loader  # noqa: E402
 from dataset_v2.hand_contract import N_STEPS  # noqa: E402
+
+import gen_hand_v1_fixtures as gen  # noqa: E402
+from test_parity import _find_node  # noqa: E402
 
 FIXTURE = HERE / "fixtures" / "hand_v1.json"
 RUNNER = HERE / "hand_v1_runner.mjs"
