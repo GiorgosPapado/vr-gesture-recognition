@@ -41,4 +41,12 @@ a recording rejected by one side must be rejected by the other.
   (A command-line option, because the project hook only allows environment reads in `*/core/config.py`.)
 - Tests skip when Node is missing (`VRG_NODE` or PATH); `--require-js` makes that a failure (CI).
 
+## hand-v1 model end-to-end (`test_hand_v1_model_e2e.py`)
+
+JS features (`hand_features.js`) -> exported ONNX in Python onnxruntime, against the Python loader features -> torch wrapper:
+same argmax (except torch top-2 logit margin < 1e-4), probabilities within 1e-4, rejections matching on both sides.
+Fixture cases run against a tiny random-weight model exported inside the test. With `--onnx-model <file.onnx>` (`.pt` and
+sidecar `.json` next to it, same stem) they also run against the real model; adding `--recordings-root <dir> --parity-n N`
+runs a sample of real recordings, restricted to train/val rows of `dataset_v2/splits.csv` (test dates are never read).
+
 C# is not executed; see the table in `docs/ARCHITECTURE.md`.
