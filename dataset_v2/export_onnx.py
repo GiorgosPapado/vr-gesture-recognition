@@ -9,18 +9,20 @@ the batch axis is dynamic. Exporter: torch's dynamo exporter first, the legacy e
 recorded. Every numeric check uses train+val rows ONLY: test rows are filtered out before any array reaches a check and
 nothing here reads test labels. Heavy imports (torch, onnx, onnxruntime) happen inside functions, never at import."""
 import argparse
+import getpass
 import hashlib
 import json
+import re
 import sys
 import warnings
 from pathlib import Path
 
 import numpy as np
 
-from .baselines import load_split_vector
+from .baselines import load_split_vector, redact_command
 from .classes import CLASSES
-from .deep_baseline import _sha, _torch, build_model
-from .final_fit import class_index, pool_mask
+from .deep_baseline import _git_commit, _sha, _torch, build_model
+from .final_fit import _dirty, class_index, pool_mask
 from .hand_contract import HAND_V1, N_CHANNELS, N_STEPS
 from .model_card import validate_exported_sidecar
 
@@ -52,6 +54,31 @@ def _ort():
 def _onnx():
     import onnx
     return onnx
+
+
+_WIN_PATH = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/][^\s'\"<>|]*")
+_POSIX_PATH = re.compile(r"(?<![\w.:/])/(?:[\w.\-]+/)+[\w.\-]*")
+
+
+def scrub_text(text):
+    """Remove host details from a message before it goes into the sidecar: absolute paths (Windows or POSIX) become
+    ``<abs>/<basename>`` and the current user name becomes ``<user>``."""
+
+    def base(m):
+        return "<abs>/" + re.split(r"[\\/]", m.group(0).rstrip("\\/"))[-1]
+
+    text = _POSIX_PATH.sub(base, _WIN_PATH.sub(base, text))
+    try:
+        user = getpass.getuser()
+    except Exception:  # noqa: BLE001 - no user name available: nothing more to scrub
+        return text
+    return re.sub(re.escape(user), "<user>", text, flags=re.IGNORECASE) if len(user) > 2 else text
+
+
+def export_code_block(allow_dirty, command):
+    """Provenance of the export code itself (the sidecar's ``code`` block describes the fit code). A git failure counts
+    as dirty."""
+    return {"git_commit": _git_commit(), "dirty": _dirty(), "allow_dirty": bool(allow_dirty), "command": command}
 
 
 def build_wrapper(model, mean, std):
@@ -112,21 +139,27 @@ def export_model(wrapper, path, n_steps, n_channels, exporter="auto"):
             try:
                 fns[name](torch, wrapper, example, path)
             except Exception as e:  # noqa: BLE001 - any exporter failure falls through to the next exporter
-                reason = f"{name} exporter failed: {type(e).__name__}: {str(e)[:200]}"
+                reason = scrub_text(f"{name} exporter failed: {type(e).__name__}: {str(e)[:200]}")
                 continue
-        return {"exporter": name, "fallback_reason": reason,
-                "warnings": sorted({f"{w.category.__name__}: {" ".join(str(w.message).split())[:400]}" for w in caught})}
+        return {"exporter": name, "fallback_reason": reason, "warnings": sorted({_warning_text(w) for w in caught})}
     raise RuntimeError(f"no exporter worked; last: {reason}")
 
 
-def embed_metadata(path, card, exporter_info):
-    """Write the contract keys into the model's ``metadata_props`` (the same values the sidecar holds)."""
+def _warning_text(w):
+    msg = " ".join(str(w.message).split())[:400]
+    return scrub_text(f"{w.category.__name__}: {msg}")
+
+
+def embed_metadata(path, card, exporter_info, export_commit=None):
+    """Write the contract keys into the model's ``metadata_props`` (the same values the sidecar holds).
+    ``git_commit`` is the commit of the fit code, ``export_commit`` the commit of this export code."""
     onnx = _onnx()
     m = onnx.load(str(path))
     props = {"model_id": card["model_id"], "feature_version": card["feature_version"],
              "classes": json.dumps(card["classes"]), "channel_names_sha256": card["input"]["channel_names_sha256"],
-             "opset": str(OPSET), "git_commit": str(card["code"]["git_commit"]), "pt_sha256": card["pt_sha256"],
-             "exporter": exporter_info["exporter"], "outputs": "logits; probabilities=softmax(logits), uncalibrated"}
+             "opset": str(OPSET), "git_commit": str(card["code"]["git_commit"]), "export_commit": str(export_commit),
+             "pt_sha256": card["pt_sha256"], "exporter": exporter_info["exporter"],
+             "outputs": "logits; probabilities=softmax(logits), uncalibrated"}
     del m.metadata_props[:]
     for k, v in props.items():
         entry = m.metadata_props.add()
@@ -261,8 +294,10 @@ def pool_arrays(X, y, split):
     return np.ascontiguousarray(X[pool], dtype=np.float32), class_index(y[pool])
 
 
-def export_artifact(model_dir, model_id, X_pool, y_pool_idx, exporter="auto", versions=None, strict_hand_v1=True):
-    """Export, check and extend the sidecar. ``X_pool``/``y_pool_idx`` must be train+val only. -> the extended sidecar."""
+def export_artifact(model_dir, model_id, X_pool, y_pool_idx, exporter="auto", versions=None, strict_hand_v1=True,
+                    code=None):
+    """Export, check and extend the sidecar. ``X_pool``/``y_pool_idx`` must be train+val only. ``code``: provenance of
+    the export code (``export_code_block``). -> the extended sidecar."""
     model_dir = Path(model_dir)
     card = json.loads((model_dir / f"{model_id}.json").read_text(encoding="utf-8"))
     n_steps, n_channels = card["input"]["shape"][1], card["input"]["shape"][2]
@@ -275,8 +310,9 @@ def export_artifact(model_dir, model_id, X_pool, y_pool_idx, exporter="auto", ve
         raise ValueError("channel_names_sha256 does not match the channel names")
     wrapper = load_wrapper(model_dir / f"{model_id}.pt", card)
     path = model_dir / f"{model_id}.onnx"
+    code = code or export_code_block(False, "export_onnx.export_artifact (library call)")
     info = export_model(wrapper, path, n_steps, n_channels, exporter)
-    embed_metadata(path, card, info)
+    embed_metadata(path, card, info, code["git_commit"])
     checks = {"structure": structure_checks(path, n_steps, n_channels, len(card["classes"]))}
     sess = new_session(path)
     t_logits, t_probs = torch_outputs(wrapper, X_pool)
@@ -292,7 +328,7 @@ def export_artifact(model_dir, model_id, X_pool, y_pool_idx, exporter="auto", ve
                     "fallback_reason": info["fallback_reason"], "export_warnings": info["warnings"],
                     "sha256": _sha(path), "size_bytes": path.stat().st_size, "input_names": [INPUT_NAME],
                     "output_names": list(OUTPUT_NAMES), "dynamic_axes": "batch (axis 0) of input and outputs",
-                    "checks": checks}
+                    "code": code, "checks": checks}
     card["env"].update(versions or _versions())
     validate_exported_sidecar(card)
     (model_dir / f"{model_id}.json").write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
@@ -300,20 +336,39 @@ def export_artifact(model_dir, model_id, X_pool, y_pool_idx, exporter="auto", ve
 
 
 def _versions():
+    """Versions of the export stack and the transitive packages that shape the file bytes (fingerprint of the environment)."""
     from importlib import metadata
-    return {name: metadata.version(name) for name in ("onnx", "onnxruntime", "onnxscript")}
+
+    out = {}
+    for name in ("onnx", "onnxruntime", "onnxscript", "protobuf", "onnx_ir", "ml_dtypes"):
+        try:
+            out[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            out[name] = "not installed"
+    return out
 
 
 def main(argv=None):
-    if hasattr(sys.stdout, "reconfigure"):  # the dynamo exporter prints a non-cp1252 character on a Windows console
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    for stream in (sys.stdout, sys.stderr):  # the dynamo exporter prints a non-cp1252 character on a Windows console
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model-dir", required=True, help="directory with <model-id>.pt and .json from final_fit")
     p.add_argument("--model-id", default="hand-v1-gru-r1")
     p.add_argument("--npz", required=True, help="the hand-v1 npz the model was fitted on (checked against the sidecar)")
     p.add_argument("--splits", default=str(Path(__file__).parent / "splits.csv"))
     p.add_argument("--exporter", choices=("auto", "dynamo", "legacy"), default="auto")
+    p.add_argument("--allow-dirty", action="store_true",
+                   help="allow a tracked-file-dirty git tree, or one whose state git cannot report (recorded)")
     a = p.parse_args(argv)
+    model_dir, repo = Path(a.model_dir).resolve(), Path(__file__).resolve().parents[1]
+    if model_dir == repo or repo in model_dir.parents:
+        p.error("--model-dir must be outside the repository (weights are never committed)")
+    code = export_code_block(a.allow_dirty, redact_command(argv if argv is not None else sys.argv[1:],
+                                                             "python -m dataset_v2.export_onnx"))
+    if code["dirty"] and not a.allow_dirty:
+        p.error("git tree has uncommitted changes to tracked files (or git cannot report its state): "
+                "commit them or pass --allow-dirty (recorded)")
     card = json.loads((Path(a.model_dir) / f"{a.model_id}.json").read_text(encoding="utf-8"))
     npz = Path(a.npz)
     if _sha(npz) != card["data"]["npz_sha256"] or _sha(a.splits) != card["data"]["splits_sha256"]:
@@ -323,7 +378,7 @@ def main(argv=None):
         X_pool, y_idx = pool_arrays(d["X"], d["y"], split)
     if len(X_pool) != card["data"]["n_pool"]:
         raise ValueError("pool size differs from the sidecar")
-    out = export_artifact(a.model_dir, a.model_id, X_pool, y_idx, a.exporter)
+    out = export_artifact(a.model_dir, a.model_id, X_pool, y_idx, a.exporter, code=code)
     o = out["onnx"]
     print(f"wrote {o['file']} exporter={o['exporter']} opset={o['opset']} size={o['size_bytes']} sha256={o['sha256']}")
     for bs, r in o["checks"]["numerics_vs_torch"]["by_batch_size"].items():

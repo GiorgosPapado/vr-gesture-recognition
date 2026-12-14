@@ -16,6 +16,7 @@ Skips without node, onnx/onnxruntime/torch, or the needed option; --require-js t
 Run: python -m pytest parity -q -s --recordings-root <dir> --onnx-model <file.onnx> --parity-n 200
 """
 import csv
+import hashlib
 import json
 import random
 import sys
@@ -27,11 +28,11 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-import test_hand_v1_parity as hp  # noqa: E402
-
 from dataset_v2 import loader  # noqa: E402
 from dataset_v2.classes import CLASSES  # noqa: E402
-from dataset_v2.hand_contract import N_CHANNELS, N_STEPS  # noqa: E402
+from dataset_v2.hand_contract import HAND_V1, HAND_V1_FEATURES, N_CHANNELS, N_STEPS  # noqa: E402
+
+import test_hand_v1_parity as hp  # noqa: E402
 
 pytest.importorskip("torch")
 pytest.importorskip("onnx")
@@ -73,6 +74,10 @@ def _real_model(request):
         return None
     onnx_path = Path(opt)
     card = json.loads(onnx_path.with_suffix(".json").read_text(encoding="utf-8"))
+    assert hashlib.sha256(onnx_path.read_bytes()).hexdigest() == card["onnx"]["sha256"], "onnx file != sidecar sha256"
+    # the model's channel order is the loader's (hand-v1), which hand_features.js reproduces (pinned by the feature parity)
+    assert card["input"]["channel_names"] == loader.feature_names(HAND_V1_FEATURES), "sidecar channel order != hand-v1"
+    assert card["feature_version"] == HAND_V1 and len(card["input"]["channel_names"]) == N_CHANNELS
     wrapper = export_onnx.load_wrapper(onnx_path.with_suffix(".pt"), card)
     return wrapper, export_onnx.new_session(onnx_path)
 

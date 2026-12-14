@@ -5,7 +5,6 @@ import warnings
 
 import numpy as np
 import pytest
-
 from dataset_v2 import baselines, grouped_cv, loader
 from dataset_v2.hand_contract import HAND_V1, LEGACY_FEATURES, LEGACY_V0
 from dataset_v2.npz_layout import channel_mask, load_layout, select_channels

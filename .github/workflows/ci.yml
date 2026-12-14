@@ -2,6 +2,10 @@ name: ci
 on:
   push:
   pull_request:
+# CI stays light: it installs the numpy/scipy/scikit-learn pins of dataset_v2/requirements.txt but NOT torch, onnx,
+# onnxruntime or onnxscript. Tests that need them (model fit, ONNX export, JS-features -> ONNX end-to-end, the pin
+# check for those packages) skip cleanly here via pytest.importorskip and run locally:
+#   pip install -r dataset_v2/requirements.txt && python -m pytest dataset_v2/tests parity -q
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -9,9 +13,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
-      - name: Install
-        run: pip install numpy scikit-learn pytest ruff
+          python-version: "3.12"
+      - name: Install (pinned numpy, scipy, scikit-learn; no torch)
+        run: |
+          grep -Ev '^(torch|onnx|onnxruntime|onnxscript)==' dataset_v2/requirements.txt > requirements-ci.txt
+          pip install -r requirements-ci.txt pytest ruff
       - name: Lint
         run: ruff check dataset_v2 parity
       - name: Test (CPU only, synthetic data, no datasets required)
@@ -22,15 +28,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
       - name: Install
         run: |
-          pip install numpy pytest
+          grep -E '^(numpy|scipy|scikit-learn)==' dataset_v2/requirements.txt > requirements-ci.txt
+          pip install -r requirements-ci.txt pytest
           npm ci --prefix parity
-      - name: Preprocessing parity (Python reference vs shipped JS engine)
+      - name: Preprocessing parity (Python reference vs shipped JS engine; node is mandatory here)
         env:
-          VRG_REQUIRE_JS: "1"
-        run: python -m pytest -q parity
+          VRG_REQUIRE_JS: "1"  # read by parity/test_parity.py; --require-js is the option for the hand-v1 tests
+        run: python -m pytest -q parity --require-js
+      - name: Feature extractor unit tests (node)
+        run: node --test webxr/tests/

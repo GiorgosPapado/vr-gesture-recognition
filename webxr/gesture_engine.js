@@ -11,7 +11,7 @@ class GestureRecognizer {
 
     async _init() {
         if (!this.initialized) {
-            this.session = await ort.InferenceSession.create("./pyrocket3.onnx");
+            this.session = await ort.InferenceSession.create("./pyrocket3.onnx", { executionProviders: ["wasm"] });
             this.initialized = true;
         }
     }
