@@ -12,6 +12,11 @@ __pycache__/
 *.npy
 dataset_v2/**/*.npz
 dataset_v2/data/
+# model weights are published outside git (release asset); see MODELS.md. Already tracked legacy *.onnx stay tracked.
+*.pt
+*.pth
+dataset_v2/models/
+hand-v1-*.onnx
 # raw recordings (kept locally, never in the repo)
 dataset_v2/**/*.bin
 dataset_v2/recordings/
