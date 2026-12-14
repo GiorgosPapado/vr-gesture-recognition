@@ -3,7 +3,6 @@ import json
 
 import numpy as np
 import pytest
-
 from dataset_v2 import loader
 from dataset_v2.hand_contract import CHANNELS_PER_HAND, LEGACY_V0, N_CHANNELS, REFERENCE_QUATS
 

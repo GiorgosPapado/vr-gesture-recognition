@@ -3,7 +3,6 @@ import json
 
 import numpy as np
 import pytest
-
 from dataset_v2.baselines import cluster_bootstrap, redact_command, within_hand_metrics, within_hand_predict
 from dataset_v2.grouped_cv import grouped_folds, run_cv
 

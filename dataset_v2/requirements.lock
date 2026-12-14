@@ -1,0 +1,30 @@
+# pip freeze of the environment that produced the hand-v1 baselines, the final fit and the ONNX export (Python 3.12,
+# Windows, CPU), restricted to packages dataset_v2 needs at run time, including the transitive ones that shape the exported
+# file (protobuf, onnx-ir, ml_dtypes, flatbuffers, sympy, ...). Test tools (pytest, ruff) are not listed.
+# Install: pip install -r dataset_v2/requirements.lock   (the first line selects the CPU build of torch)
+# The sha256 of an exported .onnx is a fingerprint of THIS environment: another torch/onnx/onnxscript/protobuf version
+# may write different bytes for the same weights. The sidecar json records these versions in `env`.
+--extra-index-url https://download.pytorch.org/whl/cpu
+filelock==4.2.4
+flatbuffers==26.12.11
+fsspec==2026.9.0
+Jinja2==3.1.6
+joblib==1.6.0
+MarkupSafe==3.0.3
+ml_dtypes==0.7.0
+mpmath==1.3.0
+networkx==3.7
+numpy==2.5.5
+onnx==1.23.2
+onnx-ir==1.2.0
+onnxruntime==1.32.0
+onnxscript==0.7.2
+packaging==26.4
+protobuf==7.37.0
+scikit-learn==1.10.0
+scipy==1.18.1
+setuptools==78.1.0
+sympy==1.14.0
+threadpoolctl==3.8.0
+torch==2.15.0+cpu
+typing_extensions==4.16.0

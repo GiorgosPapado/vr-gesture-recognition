@@ -9,7 +9,6 @@ import shutil
 import numpy as np
 import pytest
 from conftest import file_class_id, write_recording
-
 from dataset_v2 import build_manifest, loader, splits
 from dataset_v2.classes import CLASS_ID, CLASSES
 

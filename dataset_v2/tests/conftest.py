@@ -10,6 +10,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from dataset_v2.classes import CLASS_ID, CLASSES
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "pins: installed package versions equal dataset_v2/requirements.txt "
+                                       "(skipped when a package is absent; deselect with -m 'not pins')")
+
+
 def file_class_id(cls):
     """Stand-in for the files' own class_ID: stable per name, deliberately different from the global CLASS_ID."""
     return (CLASS_ID.get(cls, 30) * 7 + 3) % 12

@@ -22,6 +22,8 @@ Every `*.onnx` tracked by git (`git ls-files`). Hashes and sizes come from `sha2
 
 Weights are published outside git (GitHub release asset, uploaded by the owner) and are not tracked. Provenance is committed: this row and the sidecar json. Fill the placeholders from the released files; the `.onnx` is added by the export phase.
 
+Model behaviour to know before use: `hand-v1-gru-r1` outputs one of the 24 classes for every input. It has **no reject / "none" class** and its `probabilities` output (softmax of the logits) is **uncalibrated**, so a client must gate on segmentation, duration and the input-contract rejection rules and must not read the values as confidences. New `*.onnx`, `*.pt`, `*.safetensors`, `*.ckpt` and `*.onnx.data` files are git-ignored; the five legacy `.onnx` files above are the only tracked ones.
+
 | Model id | Files (release assets) | Size (bytes) | sha256 | Feature version | Classes | Fit | Training run |
 |---|---|---|---|---|---|---|---|
 | `hand-v1-gru-r1` | `hand-v1-gru-r1.pt`, `hand-v1-gru-r1.json`; `.onnx` pending | `<pt-size>` | pt `<pt-sha256>`; onnx `<onnx-sha256>`; sidecar `<json-sha256>` | hand-v1 | 24 (`dataset_v2/classes.py` order) | GRU, seed 0, train+val only (test dates excluded), recipe from `dataset_v2/results_hand_v1/test_scored_gru.json` | `python -m dataset_v2.final_fit`, code commit `<git-commit>` (see sidecar); held-out test numbers belong to the scored run of the same recipe (date-grouped, 2 test dates) |

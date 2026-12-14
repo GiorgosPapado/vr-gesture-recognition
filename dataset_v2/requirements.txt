@@ -1,11 +1,13 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
 # Exact versions of the training/eval environment for dataset_v2 (Python 3.12), from `pip freeze` of the env that
-# produced the baselines. torch is the CPU build: pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+# produced the baselines. The first line selects the CPU build of torch (installed version 2.15.0+cpu).
+# Transitive packages (protobuf, onnx-ir, ml_dtypes, ...) are pinned in requirements.lock.
 numpy==2.5.5
 scipy==1.18.1
 scikit-learn==1.10.0
 torch==2.15.0
 # ONNX export + CPU runtime check (final-model-fit-onnx-export plan; opset 18). onnxscript is needed by torch's default
-# (dynamo) exporter. Windows: run the export with PYTHONUTF8=1 (the exporter prints a check mark that cp1252 cannot encode).
+# (dynamo) exporter. export_onnx reconfigures stdout/stderr to UTF-8 itself (the exporter prints a check mark).
 onnx==1.23.2
 onnxruntime==1.32.0
 onnxscript==0.7.2

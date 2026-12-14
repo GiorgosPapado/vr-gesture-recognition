@@ -9,7 +9,7 @@ REQUIRED_KEYS = (
 )
 INPUT_KEYS = ("name", "shape", "dtype", "channel_names_sha256", "channel_names")
 DATA_KEYS = ("npz_sha256", "splits_sha256", "paths_sha256", "split_seed_used", "grouping_key", "n_pool", "n_dates_pool",
-             "n_test_in_fit")
+             "n_test_in_fit", "recipe_sha256", "recipe_custom")
 CODE_KEYS = ("git_commit", "dirty", "allow_dirty", "command")
 ENV_KEYS = ("torch", "numpy", "python", "threads", "deterministic", "device")
 REFERENCE_KEYS = ("source", "test_accuracy", "test_macro_f1", "cv_macro_f1_selected", "identity_check")
@@ -41,8 +41,8 @@ def validate_sidecar(card):
 EXPORT_REQUIRED_KEYS = ("outputs", "onnx")
 OUTPUT_ENTRY_KEYS = ("name", "shape", "dtype", "meaning")
 ONNX_KEYS = ("file", "opset", "exporter", "fallback_reason", "export_warnings", "sha256", "size_bytes", "input_names",
-             "output_names", "dynamic_axes", "checks")
-EXPORT_ENV_KEYS = ("onnx", "onnxruntime", "onnxscript")
+             "output_names", "dynamic_axes", "code", "checks")
+EXPORT_ENV_KEYS = ("onnx", "onnxruntime", "onnxscript", "protobuf", "onnx_ir", "ml_dtypes")
 EXPORT_CHECK_KEYS = ("structure", "numerics_vs_torch", "class_order", "runtime")
 
 
@@ -53,6 +53,7 @@ def validate_exported_sidecar(card):
     if not missing:
         missing += [f"outputs[{i}].{k}" for i, o in enumerate(card["outputs"]) for k in OUTPUT_ENTRY_KEYS if k not in o]
         missing += [f"onnx.{k}" for k in ONNX_KEYS if k not in card["onnx"]]
+        missing += [f"onnx.code.{k}" for k in CODE_KEYS if k not in card["onnx"].get("code", {})]
         missing += [f"onnx.checks.{k}" for k in EXPORT_CHECK_KEYS if k not in card["onnx"].get("checks", {})]
     missing += [f"env.{k}" for k in EXPORT_ENV_KEYS if k not in card["env"]]
     if missing:

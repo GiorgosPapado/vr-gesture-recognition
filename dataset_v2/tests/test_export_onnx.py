@@ -4,6 +4,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +42,8 @@ def _write_artifact(out: Path):
                 "scaler_std": torch.from_numpy(scaler["std"])}, pt)
     recipe = {"weight_decay": 1e-5, "epochs": 1, "cv_macro_f1_selected": 0.9, "test_accuracy": 0.9, "test_macro_f1": 0.9}
     data = {"npz_sha256": "n", "splits_sha256": "s", "paths_sha256": "p", "split_seed_used": 19, "grouping_key": "date",
-            "n_pool": int(pool.sum()), "n_dates_pool": 8, "n_test_in_fit": 0}
+            "n_pool": int(pool.sum()), "n_dates_pool": 8, "n_test_in_fit": 0, "recipe_sha256": "r",
+            "recipe_custom": False}
     card = final_fit.build_sidecar(model_id=MODEL_ID, seed=0, recipe=recipe, scaler=scaler,
                                    names=[f"c{i}" for i in range(C)], data=data, identity={"performed": False},
                                    pt_sha256=_sha(pt), train_loss=loss, allow_dirty=False, command="c", recipe_source="s",
@@ -137,6 +139,7 @@ def test_metadata_props_equal_sidecar(exported):
     assert meta["channel_names_sha256"] == card["input"]["channel_names_sha256"]
     assert meta["opset"] == "18" and meta["git_commit"] == "abc123" and meta["pt_sha256"] == card["pt_sha256"]
     assert meta["exporter"] == card["onnx"]["exporter"]
+    assert meta["export_commit"] == str(card["onnx"]["code"]["git_commit"])
     saved = json.loads((exported["dir"] / f"{MODEL_ID}.json").read_text(encoding="utf-8"))
     assert saved["onnx"]["sha256"] == card["onnx"]["sha256"]
 
@@ -221,3 +224,39 @@ def test_import_loads_no_heavy_runtime():
     root = Path(__file__).resolve().parents[2]
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=root, check=True).stdout
     assert out.strip() == "[]"
+
+
+def test_sidecar_records_export_code_and_environment(exported):
+    code = exported["card"]["onnx"]["code"]
+    assert set(code) == {"git_commit", "dirty", "allow_dirty", "command"}
+    assert {"protobuf", "onnx_ir", "ml_dtypes", "onnx", "onnxruntime", "onnxscript"} <= set(exported["card"]["env"])
+
+
+def test_scrub_text_removes_paths_and_user_name(monkeypatch):
+    monkeypatch.setattr(export_onnx.getpass, "getuser", lambda: "jdoe")
+    raw = (r"failed to open C:\Users\jdoe\AppData\Local\x\model.onnx and /home/jdoe/work/a.py; "
+           r"see https://pytorch.org/docs/stable/onnx.html (user JDoe)")
+    out = export_onnx.scrub_text(raw)
+    assert "jdoe" not in out.lower() and "C:" not in out and "/home/" not in out and "AppData" not in out
+    assert "<abs>/model.onnx" in out and "https://pytorch.org/docs/stable/onnx.html" in out
+
+
+def test_export_failure_reason_and_warnings_are_scrubbed(monkeypatch, tmp_path):
+    monkeypatch.setattr(export_onnx.getpass, "getuser", lambda: "jdoe")
+
+    def boom(*a, **k):
+        warnings.warn(r"cannot write C:\Users\jdoe\out\m.onnx", UserWarning)
+        raise RuntimeError(r"bad file C:\Users\jdoe\out\m.onnx")
+
+    monkeypatch.setattr(export_onnx, "_export_dynamo", boom)
+    wrapper = export_onnx.build_wrapper(export_onnx.build_model("gru", C, K).eval(), _torch().zeros(C), _torch().ones(C))
+    info = export_onnx.export_model(wrapper, tmp_path / "m.onnx", T, C, "auto")
+    assert info["exporter"] == "legacy"
+    blob = json.dumps(info)
+    assert "jdoe" not in blob and "C:" not in blob and "<abs>/m.onnx" in info["fallback_reason"]
+
+
+def test_main_refuses_a_model_dir_inside_the_repository():
+    repo_dir = Path(export_onnx.__file__).parent / "models"
+    with pytest.raises(SystemExit):
+        export_onnx.main(["--model-dir", str(repo_dir), "--npz", "x.npz"])
