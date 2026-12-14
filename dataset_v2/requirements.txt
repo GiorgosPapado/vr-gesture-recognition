@@ -4,4 +4,9 @@ numpy==2.5.5
 scipy==1.18.1
 scikit-learn==1.10.0
 torch==2.15.0
+# ONNX export + CPU runtime check (final-model-fit-onnx-export plan; opset 18). onnxscript is needed by torch's default
+# (dynamo) exporter. Windows: run the export with PYTHONUTF8=1 (the exporter prints a check mark that cp1252 cannot encode).
+onnx==1.23.2
+onnxruntime==1.32.0
+onnxscript==0.7.2
 # test (optional): pytest==9.2.0   lint (optional): ruff (config: dataset_v2/ruff.toml)
