@@ -2,6 +2,12 @@
 
 Real-time VR controller gesture recognition: train a model in Python, export it to ONNX, and run it in Unity (C#/ML.NET) or in the browser (WebXR/JavaScript).
 
+<p align="center">
+  <img src="docs/images/headset.jpg" alt="Georgios wearing a VR headset, hand raised to make a gesture" height="260">
+  <img src="docs/images/gesture-trails.jpg" alt="Eight in-VR views of hand-drawn gesture trails: S, e, D, infinity, M, greater-than, C and L" height="260">
+</p>
+<p align="center"><em>Figures from the <a href="https://doi.org/10.1007/978-3-031-50075-6_26">VRGestures paper</a> (CGI 2023).</em></p>
+
 ## Repository layout
 
 ```
@@ -91,6 +97,13 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the pipeline diagram and a 
 
 Gesture set shown in `unity/` legend images. Recognition is based on the controller trajectory (see `GestureType.cs`).
 
+<p align="center">
+  <img src="docs/images/gesture-vocabulary.png" alt="Ten gesture shapes with arrows showing the drawing direction: C, e, S, L, D, V, M, O, greater-than and infinity" height="220">
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/images/hand-joints.png" alt="Diagram of the hand joints, numbered 1 to 24 and connected from the wrist to the fingertips" height="220">
+</p>
+<p align="center"><em>Left: gesture shapes and drawing direction. Right: numbered hand joints. From the <a href="https://doi.org/10.1007/978-3-031-50075-6_26">VRGestures paper</a> (CGI 2023).</em></p>
+
 ## Models
 
 | File | Used by | Notes |
@@ -113,4 +126,4 @@ Computer Graphics International (CGI), 2023. Dataset: doi 10.5281/zenodo.8027807
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The figures in `docs/images/` come from the VRGestures paper and are not covered by the MIT license.
