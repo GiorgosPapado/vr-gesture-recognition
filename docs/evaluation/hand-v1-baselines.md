@@ -76,6 +76,15 @@ Protocol: features frozen (`hand-v1`, 198 channels). Each model came from `group
 - Test is 2 dates / 926 recordings, so per-class recalls rest on a few dozen recordings each (a single recording moves a class by several points).
 - No bootstrap CI: the JSONs contain none, and none was computed. Do not rank logreg vs GRU on a 0.03 gap from one 2-date test split.
 
+## Shipped model (hand-v1-gru-r1)
+
+Contract, hashes and client status: [`../contracts/hand-v1-model.md`](../contracts/hand-v1-model.md).
+
+- The shipped artifact is a refit of the scored GRU recipe (weight decay 1e-5, 94 epochs, seed 0) on train+val only.
+- **No new test scoring was done.** The test numbers above (0.9222 / 0.9176) are the scored run's; they were not recomputed for the artifact, and nothing was retuned after seeing them.
+- The identity check (comparing the artifact's test predictions with the scored run) was **not performed**: the sidecar records `performed: false`. So the artifact's own test accuracy is not measured.
+- Re-evaluated on train+val only: ONNX vs PyTorch numerics (max abs logit diff 1.4e-5, 0 argmax disagreements) and class-order sanity. These are not accuracy estimates.
+
 ## Caveats
 
 - Date-grouped, not participant-grouped: no participant id exists, so a person recorded on several dates can sit in train and val. No claim of participant independence.
