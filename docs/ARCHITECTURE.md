@@ -19,6 +19,8 @@ Which ONNX file is the shipped one, and its exact input contract, is not establi
 
 Input contracts for the next training round (hand track `hand-v1`; controller track documented as a non-goal) are in [`contracts/`](contracts/README.md).
 
+A hand-track model, `hand-v1-gru-r1` (ONNX, 24 classes), exists outside git; its contract is [`contracts/hand-v1-model.md`](contracts/hand-v1-model.md). It is **not yet wired into any client**: the clients above feed a controller tensor, and the WebXR hand adapter is not built.
+
 ## Preprocessing comparison
 
 All rows describe what the code does today. Line numbers refer to the files at the time of writing.
