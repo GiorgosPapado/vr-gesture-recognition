@@ -147,8 +147,14 @@ items under "Not yet documented" stay open until the author confirms what applie
   translation invariance by subtracting frame 0; 70/30 split with 5-fold CV): on the 5-gesture right-hand subset
   accuracy Catch22 0.753, Rocket 0.692, IndividualTDE 0.559, KNN 0.368. That subset is Infinity, Scroll, Back, Grab,
   Point; it can be selected from the v2 manifest for a rough comparison, but protocols differ (date-grouped
-  split here, different features and classifiers), so numbers are not directly comparable. Not implemented as a
-  baseline option yet.
+  split here, different features and classifiers), so numbers are not directly comparable. The paper's controller
+  benchmark (same four classifiers, controller data) reports on 5 classes accuracy 0.995-0.997 for Catch22, KNN and
+  Rocket and 0.899 for IndividualTDE, and on 10 classes 0.992-0.994 and 0.862 for TDE. The hand benchmark used
+  positions only (hand root and 24 joint positions, frame 0 subtracted) and no orientations. The v2 files contain
+  no controller data (see docs/contracts/v2-schema-audit.md), so the controller numbers cannot be reproduced here.
+  A rough re-run of the hand benchmark on this repo's data, with the protocol effect made explicit, is in
+  `docs/evaluation/paper-comparison.md` (`dataset_v2/paper_comparison.py`, an experiment module, not a baseline
+  option of the default pipeline).
 
 ### Subject / participant field in the v2 JSON files
 
