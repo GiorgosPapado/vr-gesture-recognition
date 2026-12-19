@@ -108,6 +108,10 @@ listed in `splits_report.json`. The label-mismatch count (`class_name_mismatch`,
 in test, and `BASELINES.md` / `baselines_results.json` / `deep_baseline_results.json` and their session-cluster
 bootstrap over 9 test sessions were computed on it. They must be re-run on the date split before any comparison.
 
+## Data, licence and attribution
+
+The recordings are not in this repository. They are the VRGestures dataset (Zenodo, DOI 10.5281/zenodo.8027807, CC BY 4.0) by Papadopoulos, Doumanoglou and Zarpalas, EU INFINITY project (grant 883293). Files in this repo derived from the data (`manifest.csv`, `splits.csv`, `manifest_summary.*`, `splits_report.json`, results) carry that attribution under CC BY 4.0 as applicable; parity fixtures are synthetic. Code is MIT (see `LICENSE`). The `hand-v1-gru-r1` weights are derived from the CC BY data; their licence is to be stated with the release. Participant consent: see the author statement below and the dataset authors' paper. Cite the paper and dataset as in the README.
+
 ## Not yet documented
 
 - device / headset used.
@@ -117,9 +121,7 @@ bootstrap over 9 test sessions were computed on it. They must be re-run on the d
 - Consent: author statement (not independently verified): participants gave consent for their gestures to be used.
   Exact consent/ethics wording and any approval ids.
 - instructions given to participants.
-- licence decision for v2.
-- relation to the Zenodo v1 record (doi 10.5281/zenodo.8027807, a different set: 15 controller + 11 per
-  hand + 2 two-handed gestures).
+- how the JSON v2 files relate to the .bin files described in the paper (owner states the JSON set is the Zenodo CC BY 4.0 release; the file-level mapping is not documented).
 - year of the recordings and meaning of the check-file procedure (who/how recordings were verified).
 
 ## From the CGI 2023 paper (about v1; NOT verified for this JSON v2 set)

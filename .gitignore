@@ -21,7 +21,6 @@ dataset_v2/models/
 *.onnx.data
 # every new *.onnx is ignored (published as a release asset); the legacy files tracked before are listed as exceptions
 *.onnx
-!training/components/ml/src/model1.onnx
 !unity-webxr-bridge/pyrocket2.onnx
 !unity-webxr-bridge/vr-controller-gestrec-ext-wneg.onnx
 !unity/vr-controller-gestrec-ext-wneg.onnx

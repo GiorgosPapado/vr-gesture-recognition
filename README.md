@@ -7,6 +7,7 @@ Real-time VR gesture recognition: train a model in Python, export it to ONNX, an
   <img src="docs/images/gesture-trails.jpg" alt="Eight in-VR views of hand-drawn gesture trails: S, e, D, infinity, M, greater-than, C and L" height="260">
 </p>
 <p align="center"><em>Figures from the <a href="https://doi.org/10.1007/978-3-031-50075-6_26">VRGestures paper</a> (CGI 2023).</em></p>
+<p align="center"><sub>Figures are from G. Papadopoulos, A. Doumanoglou, D. Zarpalas, "VRGestures: Controller and Hand Gesture Datasets for Virtual Reality", CGI 2023, DOI <a href="https://doi.org/10.1007/978-3-031-50075-6_26">10.1007/978-3-031-50075-6_26</a>, and are reproduced here by the paper's author. The repository's MIT licence does not apply to these figures; see the paper/publisher for reuse terms.</sub></p>
 
 ## Repository layout
 
@@ -16,7 +17,7 @@ webxr/      browser version: gesture_engine.js, index.html, webxr_vr_paint.html,
 training/   Hydra + Nevergrad hyperparameter search and sktime benchmarks (components/, research-report.md)
 unity-webxr-bridge/  Unity-to-WebXR bridge samples: ML.NET/ONNX inference script, JS gesture engine, JS integration page, example data and ONNX models
 dataset_v2/ hand-gesture dataset tooling, baselines, hand-v1 features, final fit and ONNX export (code and metadata only)
-docs/       contracts, evaluation write-ups, plans, VRController-Gesture Recognition.docx
+docs/       contracts, evaluation write-ups, plans
 ```
 
 ## Quick start
@@ -56,7 +57,7 @@ python train.py --config-name train-all -m
 ```
 - `train.py` has no default `train` config file, so pass `--config-name` (available: `train-all`, `train-alex`, `train-george`; other entry points: `bench.py` with `bench-all`, `bench-controller`, `bench-left-hands`, `bench-right-hands`; `evaluate_cv.py` (default config `test`, used by `run_evaluation.bat`); `export_onnx_cli.py` and `test_onnx.py` (default config `onnx`); `bench.py` defaults to `bench-all`). See the `run_*.bat` scripts for Windows examples.
 - `.vscode/launch.json` reads dataset locations from `VRG_DATASET_ROOT_A` (root holding `controller-gesture-dataset/` and `hand-gesture-dataset/`) and `VRG_DATASET_ROOT_B` (root holding the `vcl3d-*` datasets, e.g. `vcl3d-hand-gesture-dataset/`). Set both before using those launch configurations.
-- Dataset format and download location: not documented yet (the v1 dataset is on Zenodo, doi 10.5281/zenodo.8027807).
+- Dataset format and download location: not documented yet (the dataset is on Zenodo, doi 10.5281/zenodo.8027807).
 - Sweep results and ONNX export workflow of this legacy pipeline: not documented yet (the `dataset_v2` pipeline below is the current one).
 - Run outputs (`mlruns/`, `multirun/`) are git-ignored.
 
@@ -176,9 +177,11 @@ Gesture set shown in `unity/` legend images. The legacy clients recognise the co
 
 ## Models
 
+> **Legacy ONNX files: unverified provenance.** The models in `unity/`, `unity-webxr-bridge/` and `webxr/pyrocket3.onnx` have unknown training data, class order and accuracy. They are kept only because the existing Unity and WebXR clients load them. Do not use them as baselines or as a preprocessing reference. They are not the `hand-v1` model.
+
 | File | Used by | Notes |
 |---|---|---|
-| unity/vr-controller-gestrec-ext-wneg.onnx | Unity (canonical copy; also byte-identical to the former `training/components/ml/src/model.onnx`, sha256 852cc3a7...a05da5, which was removed - set `VRG_ONNX_MODEL` to evaluate it) | Classes, input shape and accuracy not documented yet |
+| unity/vr-controller-gestrec-ext-wneg.onnx | Unity (canonical copy; also byte-identical to the former `training/components/ml/src/model.onnx`, sha256 852cc3a7...a05da5, which was removed - set `VRG_ONNX_MODEL` to evaluate it). An unreferenced near-duplicate, `training/components/ml/src/model1.onnx`, was also removed | Classes, input shape and accuracy not documented yet |
 | webxr/pyrocket3.onnx | WebXR | Not documented yet |
 | unity-webxr-bridge/pyrocket2.onnx | bridge samples | Purpose and differences from pyrocket3 not documented yet |
 | unity-webxr-bridge/vr-controller-gestrec-ext-wneg.onnx | bridge samples | same file name as the Unity model but contents differ (binary compare); the difference is not documented yet |
@@ -193,9 +196,20 @@ The hand model `hand-v1-gru-r1` is not in git (see "Shipped model").
 
 ```
 G. Papadopoulos, A. Doumanoglou, D. Zarpalas. VRGestures: Controller and Hand Gesture Datasets for Virtual Reality.
-Computer Graphics International (CGI), 2023. Dataset: doi 10.5281/zenodo.8027807
+Computer Graphics International (CGI), 2023. DOI 10.1007/978-3-031-50075-6_26
+Dataset: doi 10.5281/zenodo.8027807
 ```
+
+If you use the data, the derived files or the model, please cite the paper and the dataset above.
+
+## Data, licence and attribution
+
+- **Recordings are not in this repository.** They are the VRGestures dataset (Zenodo, DOI [10.5281/zenodo.8027807](https://doi.org/10.5281/zenodo.8027807), CC BY 4.0) by Papadopoulos, Doumanoglou and Zarpalas, EU INFINITY project (grant 883293). Participant consent is described by the dataset authors; see `dataset_v2/DATA_CARD.md`.
+- Files in this repo derived from the data (`dataset_v2/manifest.csv`, `splits.csv`, `manifest_summary.*`, `splits_report.json`, result files) carry that attribution under CC BY 4.0 as applicable. The parity fixtures are synthetic (not recordings).
+- **Code** is MIT, see [LICENSE](LICENSE).
+- **Model weights** `hand-v1-gru-r1` are derived from the CC BY data; their licence: to be stated with the release.
+- **Figures** in `docs/images/` come from the VRGestures paper and are not covered by the MIT licence (see the credit under the first figures).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The figures in `docs/images/` come from the VRGestures paper and are not covered by the MIT license.
+MIT for the code, see [LICENSE](LICENSE). See "Data, licence and attribution" above for data, weights and figures.
