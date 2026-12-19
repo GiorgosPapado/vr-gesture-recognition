@@ -39,7 +39,7 @@ Status: the artifact exists and is exported. No client uses it yet (see "Client 
 | Fit data | train + val only (8 recording dates, 6209 recordings); the 2 test dates are excluded (0 test rows in the fit) |
 | Recipe | seed 0, Adam, lr 0.002, batch 64, weight decay 1e-5, 94 epochs, last-epoch weights, no early stopping. Recipe from `dataset_v2/results_hand_v1/test_scored_gru.json` (weight decay by date-grouped CV, epochs = median CV-chosen epoch) |
 | Split | grouped by recording date; no participant id exists |
-| Code | `python -m dataset_v2.final_fit` then `python -m dataset_v2.export_onnx`, commit `82eef4ffd808e120c7e492fe1345f47d513c89d0`, clean tree |
+| Code | `python -m dataset_v2.final_fit` then `python -m dataset_v2.export_onnx`, commit `bb265973746cad19e8a69d66499bdef56b7fc427`, clean tree |
 | Env (sidecar) | torch 2.15.0, onnx 1.23.2, onnxruntime 1.32.0, numpy 2.5.5, Python 3.12.9, CPU |
 
 ### Held-out numbers (test scored once, by the scored run of this recipe)
