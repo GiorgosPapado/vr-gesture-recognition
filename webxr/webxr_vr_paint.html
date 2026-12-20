@@ -20,8 +20,8 @@
 		<script type="importmap">
 			{
 				"imports": {
-					"three": "../build/three.module.js",
-					"three/addons/": "./jsm/",
+					"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
 					"gesture_engine" : "./gesture_engine.js"
 				}
 			}
@@ -96,9 +96,9 @@
 				// grid.material.depthTest = false; // avoid z-fighting
 				scene.add( grid );
 
-				scene.add( new THREE.HemisphereLight( 0x888877, 0x777788 ) );
+				scene.add( new THREE.HemisphereLight( 0x888877, 0x777788, Math.PI ) );
 
-				const light = new THREE.DirectionalLight( 0xffffff, 0.5 );
+				const light = new THREE.DirectionalLight( 0xffffff, 0.5 * Math.PI );
 				light.position.set( 0, 4, 0 );
 				scene.add( light );
 
@@ -115,7 +115,7 @@
 				renderer = new THREE.WebGLRenderer( { antialias: true } );
 				renderer.setPixelRatio( window.devicePixelRatio );
 				renderer.setSize( window.innerWidth, window.innerHeight );
-				renderer.outputEncoding = THREE.sRGBEncoding;
+				renderer.outputColorSpace = THREE.SRGBColorSpace;
 				renderer.xr.enabled = true;
 				container.appendChild( renderer.domElement );
 				

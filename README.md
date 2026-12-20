@@ -34,7 +34,7 @@ docs/       contracts, evaluation write-ups, plans
 cd webxr
 npx light-server -s . -p 8080
 ```
-Open http://localhost:8080/ in a WebXR-capable browser. (`npx` ships with npm; no separate install needed.)
+Open http://localhost:8080/ in a WebXR-capable browser (three.js and ONNX Runtime Web load from a CDN, so it needs internet access). (`npx` ships with npm; no separate install needed.)
 
 ### Training
 Run from `training/components/ml/src` (Hydra configs live in `conf/`).

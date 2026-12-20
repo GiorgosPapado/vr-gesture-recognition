@@ -1,5 +1,5 @@
 // Runs the preprocessing in webxr/gesture_engine.js under Node, unchanged.
-// The engine imports "../build/three.module.js" (absent in the repo). We write a copy of the
+// The engine imports the bare "three" specifier (the page resolves it by import map). We write a copy of the
 // engine to a temp dir with ONLY that import line rewritten to the npm `three` module, stub the
 // `ort` global to capture the input tensor, and print it as JSON. No model is run.
 // Usage: node parity/js_runner.mjs parity/fixtures/sample.json
@@ -16,13 +16,13 @@ if (!fs.existsSync(threePath)) {
   process.exit(2);
 }
 
-const original = "../build/three.module.js";
+const original = 'from "three"';
 let src = fs.readFileSync(enginePath, "utf8");
 if (!src.includes(original)) {
   console.error("engine import line changed; update js_runner.mjs");
   process.exit(2);
 }
-src = src.replace(original, pathToFileURL(threePath).href);
+src = src.replace(original, `from "${pathToFileURL(threePath).href}"`);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vrg-parity-"));
 process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 const tmpEngine = path.join(tmp, "gesture_engine.mjs");
