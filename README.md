@@ -2,6 +2,8 @@
 
 Real-time VR gesture recognition: train a model in Python, export it to ONNX, and run it in Unity (C#/ML.NET) or in the browser (WebXR/JavaScript). The legacy clients use a controller trajectory; the current Python pipeline and the shipped model (`hand-v1-gru-r1`) use hand tracking (see "Results" and "Shipped model").
 
+> Builds on [VRGestures](https://doi.org/10.1007/978-3-031-50075-6_26) (Papadopoulos, Doumanoglou, Zarpalas, CGI 2023). On the same 5 right-hand gestures, the paper reports up to 75.3% accuracy; joint-rotation features here reach about 97% (date-grouped cross-validation). The setups differ, so this is indicative only. [Details](#comparison-with-the-paper).
+
 <p align="center">
   <img src="docs/images/headset.jpg" alt="Georgios wearing a VR headset, hand raised to make a gesture" height="260">
   <img src="docs/images/gesture-trails.jpg" alt="Eight in-VR views of hand-drawn gesture trails: S, e, D, infinity, M, greater-than, C and L" height="260">
