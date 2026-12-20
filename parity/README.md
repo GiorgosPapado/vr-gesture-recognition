@@ -8,7 +8,7 @@ Fixture `fixtures/sample.json`: positions are the real `test[0]` recording of `w
 That file stores neither orientations nor timestamps, so the two reference orientations and the timestamps in the
 fixture are synthetic and only exercise code paths.
 
-The engine imports `../build/three.module.js`, which is not in the repo. `js_runner.mjs` writes a temp copy of the
+The engine imports the bare `three` specifier, which the page resolves with an import map. `js_runner.mjs` writes a temp copy of the
 engine with only that import rewritten to the npm `three` pinned in `package.json`; the engine file is not edited.
 
 ## Run
