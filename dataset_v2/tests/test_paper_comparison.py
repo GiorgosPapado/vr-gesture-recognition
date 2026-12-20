@@ -2,7 +2,6 @@
 subtraction, interpolation to 180, constant-channel report, split reproducibility. Pure (synthetic data, numpy +
 scikit-learn). Run: pytest dataset_v2/tests/test_paper_comparison.py."""
 import numpy as np
-
 from dataset_v2.classes import CLASS_ID
 from dataset_v2.paper_comparison import (
     N_PAPER_CHANNELS,
