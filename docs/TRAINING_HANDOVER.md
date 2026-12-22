@@ -33,7 +33,7 @@ python -m dataset_v2.splits
 python -m dataset_v2.loader --out <outside-repo>/vrgestures_v2.npz --workers 4
 python -m dataset_v2.baselines --npz <outside-repo>/vrgestures_v2.npz --out <outside-repo>/baselines.json
 python -m dataset_v2.deep_baseline --npz <outside-repo>/vrgestures_v2.npz \
-    --baselines-json <outside-repo>/baselines.json --out <outside-repo>/deep_baseline.json --seeds 0 1 2 --epochs 60
+    --baselines-json <outside-repo>/baselines.json --out <outside-repo>/deep_baseline.json --seeds 0 1 2 --epochs 120
 python -m dataset_v2.grouped_cv --npz <outside-repo>/vrgestures_v2.npz --model logreg --out <outside-repo>/cv_logreg.json
 python -m dataset_v2.grouped_cv --npz <outside-repo>/vrgestures_v2.npz --model gru --out <outside-repo>/cv_gru.json   # --epochs = GRU epoch cap, default 120; grid weight_decay 0, 1e-6, 1e-5, 1e-4
 # Final scoring: read cv_gru.json -> selected.weight_decay, gru.refit_epochs (check selected_on_grid_edge and
