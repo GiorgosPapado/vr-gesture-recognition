@@ -1,4 +1,4 @@
-"""Layout-aware baselines / grouped_cv / deep_baseline on a synthetic hand-v1 npz (P4 prep, no real data)."""
+"""Layout-aware baselines / grouped_cv / deep_baseline on a synthetic hand-v1 npz (no real data)."""
 import csv
 import json
 import warnings

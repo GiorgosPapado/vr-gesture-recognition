@@ -38,6 +38,7 @@ a recording rejected by one side must be rejected by the other.
   and ignored on purpose (the contract resamples over the frame index).
 - Real recordings (never committed): `python -m pytest parity -q -s --recordings-root <dir> --parity-n 200` samples
   recordings with a fixed seed and prints the max abs / rel difference; skipped without `--recordings-root`.
+  Last reported run on the training PC: 200 recordings, max abs difference 8.9e-16, 2 rejected by both sides.
   (A command-line option, because the project hook only allows environment reads in `*/core/config.py`.)
 - Tests skip when Node is missing (`VRG_NODE` or PATH); `--require-js` makes that a failure (CI).
 

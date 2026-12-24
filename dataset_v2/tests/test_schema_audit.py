@@ -1,4 +1,4 @@
-"""Schema audit (P1) on synthetic recordings: gate outcomes, presence, dropouts, bones, axes, no paths."""
+"""Schema audit on synthetic recordings: gate outcomes, presence, dropouts, bones, axes, no paths."""
 import json
 
 import numpy as np

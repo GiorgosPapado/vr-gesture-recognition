@@ -1,6 +1,6 @@
 # hand-v1 baselines (validation and CV, plus one test scoring of logreg and GRU)
 
-Plan: `docs/plans/input-contracts-two-tracks.md` (P4). Contract: `docs/contracts/hand-track-input.md`. Results are in `dataset_v2/baselines_results.json`, `dataset_v2/deep_baseline_results.json` and `dataset_v2/results_hand_v1/` (rendered summary: `dataset_v2/BASELINES.md`). Every JSON has `feature_version: hand-v1`; all are `test_scored: false` except `results_hand_v1/test_scored_logreg.json` and `test_scored_gru.json` (see Test results).
+Contract: `docs/contracts/hand-track-input.md`. Results are in `dataset_v2/baselines_results.json`, `dataset_v2/deep_baseline_results.json` and `dataset_v2/results_hand_v1/` (rendered summary: `dataset_v2/BASELINES.md`). Every JSON has `feature_version: hand-v1`; all are `test_scored: false` except `results_hand_v1/test_scored_logreg.json` and `test_scored_gru.json` (see Test results).
 
 **The val and CV numbers below are not test numbers.** After the owner froze `hand-v1`, the test split was scored once each for logreg and GRU (section "Test results"). LDA and CNN were not test-scored.
 
@@ -22,9 +22,9 @@ The GRU settings were **changed after seeing validation and CV results** from th
 | GRU `weight_decay` grid (`grouped_cv.GRU_GRID`) | (1e-5, 1e-4, 1e-3) | (0, 1e-6, 1e-5, 1e-4): extended below 1e-5, 1e-3 dropped |
 | GRU epoch cap | 60 | 120 (`DEFAULT_GRU_EPOCHS`) |
 
-- Reason (from the status notes, to be confirmed by the owner): earlier GRU selections sat at the edge of the grid / the epoch cap. No separate written decision exists.
+- Reason (from the working notes, not separately confirmed): earlier GRU selections sat at the edge of the grid / the epoch cap. No separate written decision exists.
 - Consequence: the GRU numbers use the widened grid, chosen with the same data. Selection is on CV over train+val only, never on test, but the grid design was influenced by validation results.
-- The plan text said `--epochs 60`; the P4 runs used **120** for `deep_baseline` and `grouped_cv` (see the command in each JSON `provenance`).
+- The original plan said `--epochs 60`; the runs used **120** for `deep_baseline` and `grouped_cv` (see the command in each JSON `provenance`).
 
 ## Results (validation, hand-v1, 198 channels)
 
@@ -37,7 +37,7 @@ The GRU settings were **changed after seeing validation and CV results** from th
 | GRU, all channels (3 seeds) | 0.897 +/- 0.004 | n/a | selected epochs 94, 93, 113; cap not hit |
 | CNN, all channels (3 seeds) | 0.865 +/- 0.002 | n/a | **hit the epoch cap** (seed 0 selected epoch 120), so it may be under-trained |
 
-Exact values are in the JSONs (`mean_std` in `deep_baseline_results.json`).
+Exact values are in the JSONs (`mean_std` in `deep_baseline_results.json`). The `git_commit` in `deep_baseline_results.json` and `results_hand_v1/deep_gru_*.json` is an ID from before the repository history was rewritten, so it does not resolve here.
 
 ### Grouped CV over 8 dates (mean macro-F1 of 5 date-grouped folds)
 
@@ -59,7 +59,7 @@ Exact values are in the JSONs (`mean_std` in `deep_baseline_results.json`).
 
 Joint rotations carry almost all the signal: rotations alone reach 0.82 to 0.88, root alone about 0.5, and adding root to rotations adds roughly 0.02 to 0.05. Root-only is far above the 0.038 presence floor, so root motion has real signal, but it is not the source of the jump over the old 150-channel numbers.
 
-Per-class F1 and the Q3 (world-axes root) and Q4 (forward-kinematics) variants: not run.
+Not run: per-class F1, and the feature variants with a world-axes root or with forward-kinematics joint positions.
 
 ## Test results (scored once, hand-v1 frozen)
 

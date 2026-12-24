@@ -1,4 +1,4 @@
-"""Read-only schema audit of every usable v2 recording (phase P1 of docs/plans/input-contracts-two-tracks.md).
+"""Read-only schema audit of every usable v2 recording (results: docs/contracts/v2-schema-audit.md).
 
 Answers, from all files and without writing any data: which keys exist at every depth, whether any controller
 pose key exists (the controller gate), array lengths, hand presence per class, dropout signatures, whether the

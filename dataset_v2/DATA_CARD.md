@@ -94,8 +94,8 @@ duplicates (sha256, `manifest.csv` column `sha256`) are reported in `manifest_su
 train and test. The `class_ID` inside the files is NOT the global id of `classes.py` (it is a fixed per-name legacy
 id, e.g. LeftClick=9, and not unique across hands). Files whose own `class_name` differs from the file-name class, or
 whose `class_ID` differs from the majority id for that name, are excluded (`class_name_mismatch` /
-`class_id_mismatch`) in the manifest and in the loader (column `file_class_id`). Numbers in `BASELINES.md` below predate this split and
-must be re-run.
+`class_id_mismatch`) in the manifest and in the loader (column `file_class_id`). The numbers in
+`BASELINES.md` were re-run on this split.
 
 Current split facts: train 6 dates / 5,143 recordings, val 2 dates / 1,086, test 2 dates / 929 (seed 19). The test set
 is only 2 dates, so test metrics have high variance. Participant independence is not claimed (results may be optimistic
@@ -104,9 +104,8 @@ detected. Only an exact duplicate spanning train and test blocks the split; trai
 listed in `splits_report.json`. The label-mismatch count (`class_name_mismatch`, `class_id_mismatch`,
 `unreadable_or_unlabelled`) is 0 on the real data.
 
-**STALE (pre-date-split), do not rely on it:** the previous session-grouped split put the whole `(root)` pseudo-session
-in test, and `BASELINES.md` / `baselines_results.json` / `deep_baseline_results.json` and their session-cluster
-bootstrap over 9 test sessions were computed on it. They must be re-run on the date split before any comparison.
+The previous session-grouped split put the whole `(root)` pseudo-session in test. It is retired: `BASELINES.md`,
+`baselines_results.json` and `deep_baseline_results.json` now hold results on the date split only.
 
 ## Data, licence and attribution
 

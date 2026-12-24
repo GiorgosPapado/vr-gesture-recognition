@@ -26,7 +26,7 @@ def main(
     # grid search CV
     # handle class imbalance   
     # 
-    random.seed = cfg.random.seed
+    random.seed(cfg.random.seed)
     np.random.seed(seed = cfg.random.seed)
 
     X_train, y_train = load_dataset(loader = cfg.dataset.dataset_loader,
