@@ -38,19 +38,20 @@
   - Matthew Middlehurst, James Large, Gavin Cawley and Anthony Bagnall “The Temporal Dictionary Ensemble (TDE) Classifier for Time Series Classification”, in proceedings of the European Conference on Machine Learning and Principles and Practice of Knowledge Discovery in Databases, 2020.
   - Schäfer, Patrick, and Ulf Leser. “TEASER: early and accurate time series classification.” Data mining and knowledge discovery 34, no. 5 (2020)
 
-**TODO**
-*Dataset*
-- [ ] Subject info in controller dataset (tag + excel with recording times)
-- [ ] Subject info in hand dataset (scripted from excel with recording times)
-- [X] detailed_index_meta for hand dataset
-- [X] Repeat to make dataset balanced
-*Benchmark*
-- [X] Write dataloader for hand gesture dataset
-- [X] Write train/val/test split generator for hand dataset (stratify)
-- [X] Extend controller dataloader to take into account left/right controller gestures
-- [X] Write test script that evaluates classifiers in the test set of the dataset
-- [ ] Consider classifier hyper-parameters, pre-processing pipeline and noisy augmented input
-- [ ] Make sure classifiers are position/rotation invariant with respect to the starting location of the gesture's trajejectory
+**Status of the work list (legacy pipeline)**
+
+Done:
+- detailed_index_meta for the hand dataset
+- Option to repeat samples to balance the classes. No config uses it, and `train.py` now refuses it, because repeated rows would cross the cross-validation folds
+- Dataloader for the hand gesture dataset
+- Stratified train/val/test split generator for the hand dataset
+- Left/right controller gestures in the controller dataloader
+- Test script that evaluates classifiers on the test set
+
+Not completed:
+- Subject info in the controller and hand datasets. The current hand recordings carry no participant id either, so no participant-independent evaluation is possible
+- Joint study of classifier hyper-parameters, the pre-processing pipeline and noisy, augmented input
+- Classifiers that do not depend on the position and rotation of the gesture's starting point. Position was handled by subtracting the first sample; rotation was not solved in the exported model (see the notes below)
 
 **Future Work**
 - [ ] Evaluation of right/left controller identification algorithm via VRGestures visualization

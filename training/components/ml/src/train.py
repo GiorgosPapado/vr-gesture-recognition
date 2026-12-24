@@ -15,7 +15,7 @@ from sklearn.model_selection import cross_validate
 from sklearn.pipeline import make_pipeline
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score, precision_score, recall_score, make_scorer
 from utils.log import log_hyperparams, write_scores
-from utils.dataset import load_dataset, balance_dataset
+from utils.dataset import load_dataset
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,12 @@ def main(
     # grid search CV
     # handle class imbalance
 
+    # Balancing repeats rows, so doing it before cross_validate would put copies of one
+    # recording in both the training and the validation fold and inflate the scores.
+    if 'balanced' in cfg.dataset and cfg.dataset.balanced:
+        raise ValueError("dataset.balanced is not supported by train.py: repeated rows would cross the "
+                         "cross-validation folds. Remove it, or resample inside each training fold.")
+
     random.seed(cfg.random.seed)
     np.random.seed(seed = cfg.random.seed)
 
@@ -39,9 +45,6 @@ def main(
                     index_file = cfg.dataset.train_index_file,
                     gesture_names = cfg.dataset.gesture_names,
                     handedness = cfg.dataset.handedness if 'handedness' in cfg.dataset else None)
-
-    if 'balanced' in cfg.dataset and cfg.dataset.balanced:
-        X, y = balance_dataset(X, y)
 
     preproc = [instantiate(
         component_class
