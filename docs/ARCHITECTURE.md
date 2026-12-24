@@ -17,7 +17,7 @@ flowchart LR
 
 Which ONNX file is the shipped one, and its exact input contract, is not established by the repository (see `MODELS.md`).
 
-Input contracts for the next training round (hand track `hand-v1`; controller track documented as a non-goal) are in [`contracts/`](contracts/README.md).
+Input contracts (hand track `hand-v1`; controller track documented as a non-goal) are in [`contracts/`](contracts/README.md).
 
 A hand-track model, `hand-v1-gru-r1` (ONNX, 24 classes), exists outside git; its contract is [`contracts/hand-v1-model.md`](contracts/hand-v1-model.md). It is **not yet wired into any client**: the clients above feed a controller tensor, and the WebXR hand adapter is not built.
 
@@ -38,7 +38,7 @@ All rows describe what the code does today. Line numbers refer to the files at t
 
 Notes on the table:
 
-- The two C# copies are NOT identical (the plan assumed they were). They differ in `ndim`, `inv_ref_orient` and which `trans_pos` line is live.
+- The two C# copies are NOT identical. They differ in `ndim`, `inv_ref_orient` and which `trans_pos` line is live.
 - `unity-webxr-bridge/gesture_engine.js` is a different engine: it takes an already-transformed 3xT array and does no preprocessing (`inference(ControllerInput)`, :18; tensor `[1,3,T]`, :22-23), loading `./pyrocket2.onnx` (:9). The recordings in `gesture_data_*.json` are in this already-relative 3xT form (first sample is 0).
 - The other class in `controller_transform.py`, `TSControllerCoordinateTransform` (:55-117), is a different transform: PCA plane of the trajectory, basis built from world Y and the controller forward vector, origin at the first sample. It is neither the Unity, bridge, nor JS transform and needs the first orientation quaternion, which the JSON recordings do not contain, so it is not reproduced in `parity/`.
 - Which of these transforms matches the training data of a given ONNX is not determined by the repository.

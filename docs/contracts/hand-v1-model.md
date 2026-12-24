@@ -1,6 +1,6 @@
 # Contract: model `hand-v1-gru-r1`
 
-Status: the artifact exists and is exported. No client uses it yet (see "Client status"). Plan: `docs/plans/final-model-fit-onnx-export.md`. Input features: [`hand-track-input.md`](hand-track-input.md) (`hand-v1`, frozen by the owner on 2026-12-13). Registry row and hashes: `MODELS.md` ("Released artifacts"). Machine-readable provenance: the sidecar `hand-v1-gru-r1.json` (a release asset, not in git).
+Status: the artifact exists and is exported. No client uses it yet (see "Client status"). Input features: [`hand-track-input.md`](hand-track-input.md) (`hand-v1`, frozen by the owner on 2026-12-13). Registry row and hashes: `MODELS.md` ("Released artifacts"). Machine-readable provenance: the sidecar `hand-v1-gru-r1.json` (a release asset, not in git).
 
 ## Purpose and scope
 
@@ -35,11 +35,11 @@ Status: the artifact exists and is exported. No client uses it yet (see "Client 
 
 | Item | Value |
 |---|---|
-| Model id | `hand-v1-gru-r1` (GRU 198 to 64, 1 layer, dropout 0.3, linear 64 to 24; about 52k parameters per the plan) |
+| Model id | `hand-v1-gru-r1` (GRU 198 to 64, 1 layer, dropout 0.3, linear 64 to 24; 52,248 parameters, from the layer sizes) |
 | Fit data | train + val only (8 recording dates, 6209 recordings); the 2 test dates are excluded (0 test rows in the fit) |
 | Recipe | seed 0, Adam, lr 0.002, batch 64, weight decay 1e-5, 94 epochs, last-epoch weights, no early stopping. Recipe from `dataset_v2/results_hand_v1/test_scored_gru.json` (weight decay by date-grouped CV, epochs = median CV-chosen epoch) |
 | Split | grouped by recording date; no participant id exists |
-| Code | `python -m dataset_v2.final_fit` then `python -m dataset_v2.export_onnx`, commit `92b98c7ed673d42fb0c1314d78e4f5d65d34421f`, clean tree |
+| Code | `python -m dataset_v2.final_fit` then `python -m dataset_v2.export_onnx`, commit `92b98c7ed673d42fb0c1314d78e4f5d65d34421f`, clean tree (see the commit note in `MODELS.md`) |
 | Env (sidecar) | torch 2.15.0, onnx 1.23.2, onnxruntime 1.32.0, numpy 2.5.5, Python 3.12.9, CPU |
 
 ### Held-out numbers (test scored once, by the scored run of this recipe)
@@ -58,7 +58,7 @@ LeftClick 0.649, RightOpenPalm 0.725, LeftClose 0.737, Zoom 0.740, RightClick 0.
 
 ## Artifact hashes and location
 
-Weights are **not in git** (new `*.onnx`, `*.pt`, `*.safetensors`, `*.ckpt` are ignored). They are published as a GitHub release asset; the upload is an owner action and has not been recorded here. The committed record is this contract, the `MODELS.md` row and the sidecar json content.
+Weights are **not in git** (new `*.onnx`, `*.pt`, `*.safetensors`, `*.ckpt` are ignored). They are meant for a GitHub release asset; no release exists yet. The committed record is this contract, the `MODELS.md` row and the sidecar json content.
 
 | File | Size (bytes) | sha256 |
 |---|---|---|
@@ -73,15 +73,15 @@ A client must verify the sha256 of the downloaded `.onnx` before use.
 - ONNX vs PyTorch on all 6209 train+val rows (batch 1, 3, 64 and whole pool): max abs logit difference 1.4e-5, max abs probability difference 2.4e-6, 0 argmax disagreements. Tolerances were 1e-4 and 1e-5. Test rows were not used.
 - Class order: metadata classes equal `CLASSES`; per-class recall on train+val through the metadata names is at least 0.966 (a permutation sanity check on training data, not an estimate).
 - Structure: `onnx.checker` passed; op types Concat, Div, Expand, GRU, Gather, Gemm, Shape, Slice, Softmax, Sub, Transpose, Unsqueeze. A CPU ONNX Runtime session loads it, runs a zero tensor and a pool row with finite outputs and probabilities summing to 1.
-- JS extractor to ONNX end to end (`parity/test_hand_v1_model_e2e.py`): 200 of 200 real recordings agree in argmax with the Python pipeline (status handover; recordings are not in the repo). The synthetic fixture run accepted 23 and rejected 6 cases on both sides (figure as reported to the author; the test prints these counts, not re-run for this document).
-- Not verified: behaviour in a browser, on a headset, or on any real WebXR hand-tracking stream.
+- JS extractor to ONNX end to end (`parity/test_hand_v1_model_e2e.py`): 200 of 200 real recordings agree in argmax with the Python pipeline (reported from the training PC; recordings are not in the repo). The synthetic fixture run accepted 23 and rejected 6 cases on both sides (figure as reported to the author; the test prints these counts, not re-run for this document).
+- Not verified: behaviour on a headset or on any real WebXR hand-tracking stream. Desktop Chrome: see the load test below.
 
 ## Client status
 
 - Pinned runtime: `onnxruntime-web@1.31.1` (wasm provider) in `webxr/webxr_vr_paint.html` and `unity-webxr-bridge/JS_Integration.html`.
 - **Browser load test (2026-12-18, desktop Chrome, ORT-web 1.31.1 pinned script with its SRI hash, wasm provider):** the model loads and runs, including the GRU operator. On 6 training-pool rows the outputs match Python ONNX Runtime within 3.8e-6 (logits) and 1.2e-7 (probabilities), all 6 argmax values agree, batch size 1 also matches, and a wrong-shaped input is rejected. Limits: this was a throwaway local page (not committed), desktop Chrome only, wasm provider only; WebGL/WebGPU and headset browsers are untested, and the inputs were pool rows rather than JS-extractor output (that path is covered by the Node parity tests).
 - **Identity check:** the shipped files were exported with the identity check not requested. Earlier fits of the same recipe, seed and data produced a byte-identical `.pt` (same sha256) and passed the check against the scored run, so the metrics above apply to this weight file by hash identity, not by a fresh measurement.
-- The WebXR adapter (P8: WebXR 25-joint to 24-joint mapping, Unity/WebXR conversion, start rule) is **not built**; its device check is NEEDS-HARDWARE.
+- The WebXR adapter (WebXR 25-joint to 24-joint mapping, Unity/WebXR conversion, start rule) is **not built**; its device check is NEEDS-HARDWARE.
 - **Current clients are not compatible with this model.** `webxr/gesture_engine.js` and the Unity clients feed a controller tensor `[1, 3|4, T]` under the input name `input`; this model needs `hand_v1` `[1, 64, 198]` hand features. No client change is part of this artifact.
 
 ## Versioning
