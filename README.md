@@ -1,5 +1,11 @@
 # VR gesture recognition
 
+- **Goal:** Tell hand gestures apart from VR hand-tracking data.
+- **What I did:** Cleaned the recordings, compared models and exported the best one to ONNX.
+- **Result:** 0.92 test accuracy on 24 gestures, on recording dates not used for training.
+- **Not included:** A headset client for this model, a "no gesture" class, published weights.
+- **Finished:** 26 December 2026
+
 Tells 24 hand gestures apart from VR hand-tracking data: a Python pipeline cleans the recordings, trains the model and exports it to ONNX. The repository also holds earlier Unity and browser (WebXR) clients, which recognise controller gestures with older models and do not use the hand model yet.
 
 <p align="center">
@@ -93,7 +99,7 @@ Full protocol and caveats: [docs/evaluation/hand-v1-baselines.md](docs/evaluatio
 
 ### Exported model
 
-`hand-v1-gru-r1` is a GRU with about 52,000 parameters, fitted on train and validation with the recipe of the scored run and exported to ONNX. Its test accuracy was not measured separately: 0.922 belongs to the scored run. **The weights are not published yet**; hashes are in [MODELS.md](MODELS.md) and the interface is in [docs/contracts/hand-v1-model.md](docs/contracts/hand-v1-model.md).
+`hand-v1-gru-r1` is a GRU with about 52,000 parameters, fitted on train and validation with the recipe of the scored run and exported to ONNX. Its test accuracy was not measured separately: 0.922 belongs to the scored run. **The weights are not published**; hashes are in [MODELS.md](MODELS.md) and the interface is in [docs/contracts/hand-v1-model.md](docs/contracts/hand-v1-model.md).
 
 ## Comparison with the paper
 
@@ -151,5 +157,10 @@ If you use the data, the derived files or the model, please cite the paper and t
 - **Code** is MIT, see [LICENSE](LICENSE).
 - **Recordings are not in this repository.** They are the VRGestures dataset (Zenodo, DOI [10.5281/zenodo.8027807](https://doi.org/10.5281/zenodo.8027807), CC BY 4.0) by Papadopoulos, Doumanoglou and Zarpalas, EU INFINITY project (grant 883293). Participant consent is described by the dataset authors; see the [data card](dataset_v2/DATA_CARD.md).
 - **Files derived from the data** (`dataset_v2/manifest.csv`, `splits.csv`, `manifest_summary.*`, `splits_report.json`, result files) carry that attribution under CC BY 4.0 as applicable. The hand-v1 parity fixtures are synthetic.
-- **Model weights** `hand-v1-gru-r1` are derived from the CC BY data; their licence will be stated with the release.
+- **Model weights** `hand-v1-gru-r1` are derived from the CC BY data and are not published.
 - **Figures** in `docs/images/` are from G. Papadopoulos, A. Doumanoglou, D. Zarpalas, "VRGestures: Controller and Hand Gesture Datasets for Virtual Reality", CGI 2023, DOI [10.1007/978-3-031-50075-6_26](https://doi.org/10.1007/978-3-031-50075-6_26), reproduced here by the paper's author. The MIT licence does not apply to them; see the paper or publisher for reuse terms.
+
+## Finished
+
+Finished on 26 December 2026. No further work is planned.
+Known limits: see [Limits and what is left](#limits-and-what-is-left).
